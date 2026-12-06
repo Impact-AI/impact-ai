@@ -161,5 +161,5 @@ these findings, which are accepted with their reasons ([`scripts/scan-chart.sh`]
 * KSV-0113 (MEDIUM, manage namespace secrets): the two hook roles above.
 * KSV-0125 (MEDIUM, trusted registries): the images come from `ghcr.io`, by digest; a mirror is `global.imageRegistry`.
 * KSV-01010 (MEDIUM, sensitive content in a ConfigMap): the gateway configuration sets an `authorization` header whose
-  value is `${env:IMPACT_INGEST_KEY}`, a reference to the Secret and not the key.
+  value is `${env:IMPACT_API_KEY}`, a reference to the Secret and not the key.
 * KSV-0011 (LOW, CPU not limited): the kit's pods request CPU and limit memory.

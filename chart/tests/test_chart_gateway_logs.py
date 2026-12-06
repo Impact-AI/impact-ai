@@ -63,9 +63,9 @@ def test_one_exporter_carries_both_signals_so_the_key_gzip_and_retries_are_the_s
     assert list(config["exporters"]) == ["otlp_http"]
     exporter = config["exporters"]["otlp_http"]
     # the origin and nothing else: the exporter appends /v1/traces for spans and /v1/logs for log records
-    assert exporter["endpoint"] == "${env:IMPACT_INGEST_ENDPOINT}"
+    assert exporter["endpoint"] == "${env:IMPACT_ENDPOINT}"
     assert not {"traces_endpoint", "logs_endpoint", "metrics_endpoint"} & set(exporter)
-    assert exporter["headers"] == {"authorization": "Bearer ${env:IMPACT_INGEST_KEY}"}
+    assert exporter["headers"] == {"authorization": "Bearer ${env:IMPACT_API_KEY}"}
     assert exporter["compression"] == "gzip"
     assert exporter["retry_on_failure"] == {
         "enabled": True,

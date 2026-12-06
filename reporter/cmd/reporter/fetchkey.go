@@ -19,7 +19,7 @@ import (
 func runFetchKey(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("reporter fetch-key", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	name := fs.String("secret-name", getenv("IMPACT_KEY_SECRET"), "the secret's name or ARN")
+	name := fs.String("secret-name", envOr(getenv, "IMPACT_API_KEY_SECRET", ""), "the secret's name or ARN")
 	region := fs.String("region", getenv("AWS_REGION"), "its region")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {

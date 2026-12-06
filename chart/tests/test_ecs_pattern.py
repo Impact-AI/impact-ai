@@ -92,7 +92,7 @@ def test_the_init_container_copies_the_package_once_and_is_not_essential():
 def test_only_the_collector_holds_the_key_and_the_task_execution_role_may_read_that_one_secret():
     spec = spec_for("python")
     collector = spec["containers"][1]
-    assert collector["secrets"] == [{"name": "IMPACT_INGEST_KEY", "valueFrom": KEY_ARN + ":ingest-key::"}]
+    assert collector["secrets"] == [{"name": "IMPACT_API_KEY", "valueFrom": KEY_ARN + ":ingest-key::"}]
     assert collector["essential"] is False  # a collector that stops never stops the application
     assert collector["cpu"] == 102 and collector["memoryReservation"] == 64  # 0.1 vCPU and 64 MiB
     assert [c for c in spec["containers"] if "secrets" in c] == [collector]
@@ -191,8 +191,8 @@ def test_the_configuration_the_task_carries_runs_adds_placement_and_the_key_and_
     spec = spec_for("python")
     collector = spec["containers"][1]
     environment = {**{k: v for k, v in os.environ.items() if not k.startswith("IMPACT_")}, **env(collector)}
-    environment["IMPACT_INGEST_ENDPOINT"] = ingest.url  # the test's ingest speaks plain HTTP
-    environment["IMPACT_INGEST_KEY"] = "key-held-by-the-collector"
+    environment["IMPACT_ENDPOINT"] = ingest.url  # the test's ingest speaks plain HTTP
+    environment["IMPACT_API_KEY"] = "key-held-by-the-collector"
     process = run_collector([collector["command"][0]], environment)
     try:
         post_span()

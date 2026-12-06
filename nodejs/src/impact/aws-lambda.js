@@ -23,7 +23,7 @@
 //     invocations stop waiting at all until a send succeeds again, so an ingest that hangs or cannot be reached costs one
 //     invocation the bound, not every invocation.
 //
-//   * When the function names a secret (IMPACT_INGEST_KEY_SECRET), the layer's handler reads the ingest key from it during init
+//   * When the function names a secret (IMPACT_API_KEY_SECRET), the layer's handler reads the ingest key from it during init
 //     (loadIngestKey) and the exporter sends it as the authorization; it is never put in an environment variable.
 //
 // Whatever happens here, the function runs and returns as it would without the layer. Plain CommonJS on Node's own modules.
@@ -529,7 +529,7 @@ function start(options) {
 }
 
 /**
- * When the function names a secret (IMPACT_INGEST_KEY_SECRET), read the ingest key from it and keep it in the process
+ * When the function names a secret (IMPACT_API_KEY_SECRET), read the ingest key from it and keep it in the process
  * (aws-secret.js). The layer's lambda/handler.mjs awaits this during init, before the function's own module loads. Never
  * rejects: a key that cannot be read leaves the spans to go out without one, which ingest refuses with 401 and the row on
  * impact.ai says so. The reason is one line on the package's own warning channel, naming no value.
@@ -537,7 +537,7 @@ function start(options) {
 async function loadIngestKey(options) {
   const settings = options || {};
   const env = settings.env || process.env;
-  if (!String(env.IMPACT_INGEST_KEY_SECRET || '').trim()) return false;
+  if (!String(env.IMPACT_API_KEY_SECRET || '').trim()) return false;
   try {
     const secret = require('./aws-secret');
     const key = await secret.readIngestKey(env, settings);

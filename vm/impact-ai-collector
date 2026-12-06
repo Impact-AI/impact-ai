@@ -6,7 +6,7 @@
 #
 #   * from a file that only root can read, which systemd hands to the service as a credential
 #     ($CREDENTIALS_DIRECTORY/ingest-key), or
-#   * from the customer's own secret in AWS Secrets Manager, read with the instance profile (IMPACT_KEY_SECRET).
+#   * from the customer's own secret in AWS Secrets Manager, read with the instance profile (IMPACT_API_KEY_SECRET).
 #
 # The placement (host.id, the account and the region) comes from the instance metadata service when the machine has one
 # (IMDSv2); a machine without it reports none, and the service starts all the same.
@@ -17,17 +17,17 @@ prefix="${IMPACT_AI_PREFIX:-/opt/impact-ai}"
 key=""
 if [ -n "${CREDENTIALS_DIRECTORY:-}" ] && [ -r "$CREDENTIALS_DIRECTORY/ingest-key" ]; then
   key="$(cat "$CREDENTIALS_DIRECTORY/ingest-key")"
-elif [ -n "${IMPACT_KEY_FILE:-}" ] && [ -r "$IMPACT_KEY_FILE" ]; then
-  key="$(cat "$IMPACT_KEY_FILE")"
-elif [ -n "${IMPACT_KEY_SECRET:-}" ]; then
-  key="$("$prefix/bin/impact-reporter" fetch-key --secret-name "$IMPACT_KEY_SECRET" --region "${AWS_REGION:-}")" || key=""
+elif [ -n "${IMPACT_API_KEY_FILE:-}" ] && [ -r "$IMPACT_API_KEY_FILE" ]; then
+  key="$(cat "$IMPACT_API_KEY_FILE")"
+elif [ -n "${IMPACT_API_KEY_SECRET:-}" ]; then
+  key="$("$prefix/bin/impact-reporter" fetch-key --secret-name "$IMPACT_API_KEY_SECRET" --region "${AWS_REGION:-}")" || key=""
 fi
 if [ -z "$key" ]; then
-  echo "impact-ai-collector: no ingest key (a file that only root can read, or IMPACT_KEY_SECRET with an instance profile)" >&2
+  echo "impact-ai-collector: no ingest key (a file that only root can read, or IMPACT_API_KEY_SECRET with an instance profile)" >&2
   exit 1
 fi
-IMPACT_INGEST_KEY="$key"
-export IMPACT_INGEST_KEY
+IMPACT_API_KEY="$key"
+export IMPACT_API_KEY
 
 if [ "${IMPACT_PLACEMENT:-imds}" = imds ] && command -v curl >/dev/null 2>&1; then
   imds="${IMPACT_IMDS:-http://169.254.169.254}"

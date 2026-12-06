@@ -36,9 +36,9 @@ properties:
           cpu: 0.25
           memory: 0.5Gi
         env:
-          - name: IMPACT_INGEST_ENDPOINT
+          - name: IMPACT_ENDPOINT
             value: https://<ingest>
-          - name: IMPACT_INGEST_KEY
+          - name: IMPACT_API_KEY
             secretRef: impact-ingest-key
           - name: IMPACT_CLOUD_PROVIDER
             value: azure

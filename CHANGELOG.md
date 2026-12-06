@@ -8,6 +8,15 @@ the [chart README](chart/impact-ai/README.md#upgrade) shows.
 
 ## [Unreleased]
 
+### Changed
+
+- The kit's settings take the names the Impact SDK already reads, so an application, its collector and the SDK name a
+  key and an address one way: `IMPACT_API_KEY` for the ingest key and `IMPACT_ENDPOINT` for the ingest address, with
+  `IMPACT_API_KEY_SECRET` for a secret that holds the key and `IMPACT_API_KEY_FILE` for a file that does. The setup
+  command writes them to `.env`, and the collector, the gateway, the Lambda layers, the ECS pattern and the VM package
+  read them. The reporter still reads its earlier names, `IMPACT_INGEST_ENDPOINT`, `IMPACT_INGEST_KEY_FILE` and
+  `IMPACT_KEY_SECRET`, when the new ones are not set, until 1.0.0. The address keeps its meaning everywhere.
+
 ## [0.4.0] - 2026-12-06
 
 The first release after 0.3.0-rc1. The changes prepared as 0.3.0 were never published under that number, so they are
@@ -157,7 +166,7 @@ listed here with what was added to complete the release: nothing is published as
 - The overhead measurement covers Java 17, 21 and 25 and .NET 10 and 8, each against its own budget (+64 MiB and +3 s on the
   JVM, +64 MiB and +2 s on .NET, +1.5 ms of CPU per model call for every runtime).
 - The Lambda layers (Python and Node.js) read the ingest key at cold start from your own Secrets Manager secret, which the
-  function names with `IMPACT_INGEST_KEY_SECRET` (its name or ARN): the key is held in the process and is in no environment
+  function names with `IMPACT_API_KEY_SECRET` (its name or ARN): the key is held in the process and is in no environment
   variable, log line or setup report, the read is signed with the function role's credentials and bounded to two seconds,
   and a secret that cannot be read leaves the function running, its spans refused with 401. A function's change no longer
   carries the key in `OTEL_EXPORTER_OTLP_HEADERS` (still honoured when no secret is named, for trials).

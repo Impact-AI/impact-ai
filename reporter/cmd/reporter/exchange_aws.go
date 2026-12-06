@@ -36,10 +36,10 @@ func runExchangeAWS(ctx context.Context, args []string, getenv func(string) stri
 		}
 		return def
 	}
-	endpoint := fs.String("ingest-endpoint", fallback("IMPACT_INGEST_ENDPOINT", ""), "base URL of ingest (env IMPACT_INGEST_ENDPOINT)")
+	endpoint := fs.String("ingest-endpoint", envOr(getenv, "IMPACT_ENDPOINT", ""), "base URL of ingest (env IMPACT_ENDPOINT)")
 	product := fs.String("product-id", fallback("IMPACT_PRODUCT_ID", ""), "the impact.ai product the install is for (env IMPACT_PRODUCT_ID)")
 	tokenFile := fs.String("install-token-file", fallback("IMPACT_INSTALL_TOKEN_FILE", ""), "file holding the install token (env IMPACT_INSTALL_TOKEN_FILE), or the token itself in IMPACT_INSTALL_TOKEN")
-	secretName := fs.String("secret-name", fallback("IMPACT_KEY_SECRET", ""), "name of the secret to make (env IMPACT_KEY_SECRET)")
+	secretName := fs.String("secret-name", envOr(getenv, "IMPACT_API_KEY_SECRET", ""), "name of the secret to make (env IMPACT_API_KEY_SECRET)")
 	region := fs.String("region", fallback("AWS_REGION", fallback("AWS_DEFAULT_REGION", "")), "the region of the secret and of the install (env AWS_REGION)")
 	timeout := fs.String("timeout", fallback("IMPACT_EXCHANGE_TIMEOUT", defaultExchangeTimeout.String()), "how long the whole run may take")
 	allowInsecure := fs.Bool("allow-insecure-ingest", false, "accept a plain http ingest endpoint that is not on this machine (tests and development only)")

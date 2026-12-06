@@ -7,8 +7,8 @@
 #
 # Everything that varies is read from the environment, so that one file serves every target:
 #
-#   IMPACT_INGEST_ENDPOINT   the ingest origin, such as https://ingest.example.com
-#   IMPACT_INGEST_KEY        the ingest key: held by this process only, never by the application
+#   IMPACT_ENDPOINT   the ingest origin, such as https://ingest.example.com
+#   IMPACT_API_KEY        the ingest key: held by this process only, never by the application
 #   IMPACT_CLOUD_PROVIDER, IMPACT_CLOUD_PLATFORM, IMPACT_CLOUD_ACCOUNT_ID, IMPACT_CLOUD_REGION
 #   IMPACT_AWS_ECS_CLUSTER_ARN, IMPACT_AWS_ECS_TASK_FAMILY, IMPACT_AWS_ECS_LAUNCH_TYPE     (an ECS task)
 #   IMPACT_HOST_ID                                                                         (a virtual machine)
@@ -45,9 +45,9 @@ processors:
     send_batch_size: 512
 exporters:
   otlp_http:
-    endpoint: ${env:IMPACT_INGEST_ENDPOINT}
+    endpoint: ${env:IMPACT_ENDPOINT}
     headers:
-      authorization: Bearer ${env:IMPACT_INGEST_KEY}
+      authorization: Bearer ${env:IMPACT_API_KEY}
     compression: gzip
     timeout: 10s
     retry_on_failure:

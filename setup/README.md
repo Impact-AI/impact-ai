@@ -13,13 +13,13 @@ the command finishes when impact.ai has received its first trace and checked it.
 ## What it does
 
 1. **Checks before anything.** In a git repository with uncommitted files it says how many and asks whether to go on.
-   When `.env` already holds `IMPACT_INGEST_KEY` it asks before replacing it. It finds the coding agent. Stopping at
+   When `.env` already holds `IMPACT_API_KEY` it asks before replacing it. It finds the coding agent. Stopping at
    any of these ends `Failed: stopped` with nothing changed and no sign-in.
 2. **Signs in.** It starts a setup with the computer's name, the folder's name and the language its manifests show
    (`pyproject.toml`, `requirements.txt` or `setup.py` for Python, `package.json` for JavaScript), opens the allow page
    in the browser and prints its address too, for a computer without one. An Owner or Admin of the Workspace allows
    it; denied, or nobody allowing within 10 minutes, ends `Failed: not allowed`.
-3. **Writes the key.** `IMPACT_INGEST_KEY` and `IMPACT_INGEST_ENDPOINT` go to `.env` in the folder (a new `.env` is
+3. **Writes the key.** `IMPACT_API_KEY` and `IMPACT_ENDPOINT` go to `.env` in the folder (a new `.env` is
    readable by you only), and `.env` goes to `.gitignore` unless git already ignores it. It prints the Workspace, the
    Product, the key's name and whether the Product keeps message text.
 4. **Hands one task to the coding agent.** The task comes from impact.ai and holds no key. The agent runs once, in its
@@ -85,7 +85,7 @@ or language it could not cover. When it names no run command, the command asks y
 
 ## When no trace arrives
 
-The command says what to check: that the application reads `IMPACT_INGEST_KEY` and `IMPACT_INGEST_ENDPOINT` (from `.env`
+The command says what to check: that the application reads `IMPACT_API_KEY` and `IMPACT_ENDPOINT` (from `.env`
 or its environment) when it starts, that it can reach the ingest address from this computer, and that the run makes a
 model call. The setup's page in impact.ai, whose address it prints, keeps following it.
 
@@ -95,8 +95,8 @@ For a library or language the agent cannot cover, or without an agent, point the
 at impact.ai yourself, from the two variables in `.env`:
 
 ```sh
-OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=<the value of IMPACT_INGEST_ENDPOINT>
-OTEL_EXPORTER_OTLP_TRACES_HEADERS=authorization=Bearer%20<the value of IMPACT_INGEST_KEY>
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=<the value of IMPACT_ENDPOINT>
+OTEL_EXPORTER_OTLP_TRACES_HEADERS=authorization=Bearer%20<the value of IMPACT_API_KEY>
 ```
 
 ## Develop

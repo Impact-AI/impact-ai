@@ -20,7 +20,7 @@ the two layers can be attached together.
 ```
 AWS_LAMBDA_EXEC_WRAPPER     = /opt/impact-ai-instrument
 OTEL_EXPORTER_OTLP_ENDPOINT = https://<your ingest>
-IMPACT_INGEST_KEY_SECRET    = <the ARN of your secret>
+IMPACT_API_KEY_SECRET       = <the ARN of your secret>
 ```
 
 and the layer, and one permission for the function's role: `secretsmanager:GetSecretValue` on that one secret (and
@@ -31,7 +31,7 @@ key.
 **The ingest key.** The layer reads the key from your own secret once, when the function starts (init), and keeps it in
 the process: it is in no environment variable, so neither the function nor a process it starts can read it from there,
 and it is in no log line and no setup report. The secret is the one `reporter exchange-aws` makes (below); the layer reads
-the `ingest-key` of its JSON, or the whole value when it is an Impact AI key you stored yourself. `IMPACT_INGEST_KEY_SECRET`
+the `ingest-key` of its JSON, or the whole value when it is an Impact AI key you stored yourself. `IMPACT_API_KEY_SECRET`
 is the secret's name (in the function's region) or its ARN (in the region the ARN names). The read is one signed
 Secrets Manager call (SigV4, with the credentials Lambda gives the function's role; no AWS SDK is loaded), bounded to two
 seconds in all (`IMPACT_LAMBDA_KEY_TIMEOUT_MS`) with one more try for a failed connection or a 5xx. A function in a private
@@ -41,14 +41,14 @@ network needs outbound HTTPS to Secrets Manager (a NAT or the `com.amazonaws.<re
 Whatever fails, the function runs and returns as it would without the layer: if the secret cannot be read (no permission,
 no such secret, no route, no key in it yet), the layer writes one line to the function's log that names the reason and no
 value, and the spans go out without a key, which ingest refuses with 401: the row on impact.ai reads it as a key it cannot
-use. A function with no `IMPACT_INGEST_KEY_SECRET` takes the key from the standard `OTEL_EXPORTER_OTLP_HEADERS` setting
+use. A function with no `IMPACT_API_KEY_SECRET` takes the key from the standard `OTEL_EXPORTER_OTLP_HEADERS` setting
 (`authorization=Bearer%20<key>`) as before; use that to try a function, not for one whose configuration or infrastructure
 code others can read.
 
 ### Make the key
 
 The key command for the AWS targets makes the key on your machine and keeps it in a Secrets Manager secret of your own
-account; it prints the secret's ARN, which is what `IMPACT_INGEST_KEY_SECRET` takes. The command impact.ai shows for the
+account; it prints the secret's ARN, which is what `IMPACT_API_KEY_SECRET` takes. The command impact.ai shows for the
 product, account and region is:
 
 <!-- key command: the same block in aws-lambda.md, aws-ecs.md and virtual-machines.md (chart/tests/test_key_command_docs.py) -->

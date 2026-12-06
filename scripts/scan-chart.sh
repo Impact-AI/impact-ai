@@ -12,7 +12,7 @@
 #            a Helm hook runs, and has no create, list, watch or update. The chart README ("Permissions") says the same.
 #   KSV-0125 (MEDIUM, trusted registries): the images come from ghcr.io, by digest; a mirror is global.imageRegistry.
 #   KSV-01010 (MEDIUM, sensitive content in a ConfigMap): the gateway configuration sets an "authorization" header whose
-#            value is ${env:IMPACT_INGEST_KEY}, a reference to the Secret and not the key.
+#            value is ${env:IMPACT_API_KEY}, a reference to the Secret and not the key.
 #   KSV-0011 (LOW, CPU not limited): the kit's pods request CPU and limit memory.
 # No role of the kit writes a pod (chart/tests/test_chart_pod_writes.py), so KSV-0048 does not appear.
 #

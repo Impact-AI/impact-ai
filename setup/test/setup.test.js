@@ -89,7 +89,7 @@ test("a clean repository is set up and ends checked: key in .env, task to Claude
   assert.match(result.stdout, /Message text is sent: this Product keeps full content\./);
   assert.equal(
     readFileSync(path.join(dir, ".env"), "utf8"),
-    `IMPACT_INGEST_KEY=${INGEST_KEY}\nIMPACT_INGEST_ENDPOINT=${ENDPOINT}\n`,
+    `IMPACT_API_KEY=${INGEST_KEY}\nIMPACT_ENDPOINT=${ENDPOINT}\n`,
   );
   assert.equal(readFileSync(path.join(dir, ".gitignore"), "utf8"), ".env\n");
   noSecretIn(result.output);
@@ -172,7 +172,7 @@ test("without a terminal and without --yes a question is answered no", async () 
 test("a key already in .env is replaced only when the person says so, keeping the other lines", async () => {
   service = await fakeService();
   const env = baseEnv();
-  const original = "OPENAI_API_KEY=placeholder-value\nIMPACT_INGEST_KEY=old-key-value\n# a comment\n";
+  const original = "OPENAI_API_KEY=placeholder-value\nIMPACT_API_KEY=old-key-value\n# a comment\n";
   const dir = appFolder(env, { files: { ".env": original, ".gitignore": "node_modules/\n.env\n" } });
 
   const refused = await runSetup(["--url", service.origin], { cwd: dir, env, input: "n\n" });
@@ -185,7 +185,7 @@ test("a key already in .env is replaced only when the person says so, keeping th
   assert.equal(replaced.code, 0, replaced.output);
   assert.equal(
     readFileSync(path.join(dir, ".env"), "utf8"),
-    `OPENAI_API_KEY=placeholder-value\nIMPACT_INGEST_KEY=${INGEST_KEY}\n# a comment\nIMPACT_INGEST_ENDPOINT=${ENDPOINT}\n`,
+    `OPENAI_API_KEY=placeholder-value\nIMPACT_API_KEY=${INGEST_KEY}\n# a comment\nIMPACT_ENDPOINT=${ENDPOINT}\n`,
   );
   assert.equal(readFileSync(path.join(dir, ".gitignore"), "utf8"), "node_modules/\n.env\n", "already ignored");
 });
@@ -298,8 +298,8 @@ test("an agent that names an unsupported language changes nothing further and po
   const result = await runSetup(["--url", service.origin, "--yes"], { cwd: dir, env });
   assert.equal(result.code, 1);
   assert.match(result.stderr, /Failed at Instrumented: Claude Code could not cover Go\. Nothing more was changed/);
-  assert.match(result.stderr, /OTEL_EXPORTER_OTLP_TRACES_ENDPOINT {2}the value of IMPACT_INGEST_ENDPOINT/);
-  assert.match(result.stderr, /OTEL_EXPORTER_OTLP_TRACES_HEADERS {3}authorization=Bearer%20<the value of IMPACT_INGEST_KEY>/);
+  assert.match(result.stderr, /OTEL_EXPORTER_OTLP_TRACES_ENDPOINT {2}the value of IMPACT_ENDPOINT/);
+  assert.match(result.stderr, /OTEL_EXPORTER_OTLP_TRACES_HEADERS {3}authorization=Bearer%20<the value of IMPACT_API_KEY>/);
   assert.ok(!existsSync(path.join(dir, "run.json")), "the application was not run");
   assert.ok(existsSync(path.join(dir, "partial.txt")), "the agent's changes stay");
   assert.deepEqual(service.state.steps, [
@@ -329,7 +329,7 @@ test("an agent that prints .env never puts the key on the terminal", async () =>
   const dir = appFolder(env);
   const result = await runSetup(["--url", service.origin, "--yes"], { cwd: dir, env });
   assert.equal(result.code, 0, result.output);
-  assert.match(result.stdout, /IMPACT_INGEST_KEY=\[ingest key\]/);
+  assert.match(result.stdout, /IMPACT_API_KEY=\[ingest key\]/);
   noSecretIn(result.output);
 });
 
@@ -402,7 +402,7 @@ test("no trace in 15 minutes ends with what to check, reports no-trace, exit 3",
   const result = await runSetup(["--url", service.origin, "--yes"], { cwd: dir, env });
   assert.equal(result.code, 3, result.output);
   assert.match(result.stdout, /^No trace has arrived in 15 minutes\.$/m);
-  assert.match(result.stdout, /reads IMPACT_INGEST_KEY and IMPACT_INGEST_ENDPOINT/);
+  assert.match(result.stdout, /reads IMPACT_API_KEY and IMPACT_ENDPOINT/);
   assert.match(result.stdout, /can reach https:\/\/ingest\.example\.com from this computer/);
   assert.match(result.stdout, /Follow this setup at http:\/\/127\.0\.0\.1:\d+\/setups\/stp_fixture1/);
   assert.deepEqual(service.state.steps.at(-1), { step: "ended", end: { kind: "no-trace" } });

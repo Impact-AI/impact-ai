@@ -116,7 +116,7 @@ def test_the_environment_a_functions_change_adds_stays_within_512_bytes():
     assert [row["name"] for row in rows] == [
         "AWS_LAMBDA_EXEC_WRAPPER",
         "OTEL_EXPORTER_OTLP_ENDPOINT",
-        "IMPACT_INGEST_KEY_SECRET",
+        "IMPACT_API_KEY_SECRET",
     ]
     # The wrapper's value is the one the layer's archive puts there.
     assert manifest["variables"][0]["value"] == "/opt/" + build_layer.WRAPPER
@@ -126,7 +126,7 @@ def test_no_variable_a_functions_change_adds_holds_the_key_or_is_provisional():
     """The key comes from the customer's own secret: the change names the secret, never the key."""
     manifest = json.loads((ROOT / "lambda" / "environment.json").read_text())
     names = [v["name"] for v in manifest["variables"]]
-    assert "IMPACT_INGEST_KEY_SECRET" in names and "OTEL_EXPORTER_OTLP_HEADERS" not in names
+    assert "IMPACT_API_KEY_SECRET" in names and "OTEL_EXPORTER_OTLP_HEADERS" not in names
     assert not [v["name"] for v in manifest["variables"] if v.get("provisional")]
     _, rows = build_layer.environment_bytes(manifest)
     assert not [row for row in rows if row.get("provisional")]
@@ -153,7 +153,7 @@ def test_the_size_report_holds_each_archive_against_lambdas_limits(tree, tmp_pat
     assert "| arm64 |" in text
     assert "Python 3.11 to 3.14" in text
     assert f"At most {report['environment']['bytes']} bytes" in text
-    assert "| `IMPACT_INGEST_KEY_SECRET` |" in text and "provisional" not in text
+    assert "| `IMPACT_API_KEY_SECRET` |" in text and "provisional" not in text
     too_big = {**found, "unzippedBytes": 251 * 1024 * 1024}
     assert build_layer.report_for([too_big], manifest, version="1.2.3", pythons=PYTHONS)["ok"] is False
 

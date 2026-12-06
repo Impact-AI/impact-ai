@@ -44,7 +44,7 @@ def manager():
 
 def secret_env(layer, sink, manager, **more):
     env = layer.env(None, **{**CREDENTIALS, "OTEL_EXPORTER_OTLP_ENDPOINT": sink.url, **more})
-    env.update(IMPACT_INGEST_KEY_SECRET=ARN, AWS_ENDPOINT_URL_SECRETS_MANAGER=manager.url)
+    env.update(IMPACT_API_KEY_SECRET=ARN, AWS_ENDPOINT_URL_SECRETS_MANAGER=manager.url)
     return env
 
 

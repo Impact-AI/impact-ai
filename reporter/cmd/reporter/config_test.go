@@ -47,8 +47,8 @@ func TestConfigDefaults(t *testing.T) {
 
 func TestConfigEnvironmentFallbacks(t *testing.T) {
 	cfg, err := parse(t, nil, env(
-		"IMPACT_INGEST_ENDPOINT", "https://ingest.example.com/",
-		"IMPACT_INGEST_KEY_FILE", "/keys/k",
+		"IMPACT_ENDPOINT", "https://ingest.example.com/",
+		"IMPACT_API_KEY_FILE", "/keys/k",
 		"IMPACT_INTERVAL", "90s",
 		"IMPACT_CLUSTER_NAME", "prod-eks",
 		"IMPACT_INCLUDE_NAMESPACES", "shop, data ,",
@@ -93,6 +93,36 @@ func TestConfigEnvironmentFallbacks(t *testing.T) {
 	}
 }
 
+func TestRenamedSettingsStillReadTheirEarlierNames(t *testing.T) {
+	cases := []struct {
+		name                string
+		getenv              func(string) string
+		endpoint, file, key string
+	}{
+		{"only the earlier names", env(
+			"IMPACT_INGEST_ENDPOINT", "https://old.example.com",
+			"IMPACT_INGEST_KEY_FILE", "/old/key",
+			"IMPACT_KEY_SECRET", "old-secret",
+		), "https://old.example.com", "/old/key", "old-secret"},
+		{"the new names win over the earlier ones", env(
+			"IMPACT_ENDPOINT", "https://new.example.com", "IMPACT_INGEST_ENDPOINT", "https://old.example.com",
+			"IMPACT_API_KEY_FILE", "/new/key", "IMPACT_INGEST_KEY_FILE", "/old/key",
+			"IMPACT_API_KEY_SECRET", "new-secret", "IMPACT_KEY_SECRET", "old-secret",
+		), "https://new.example.com", "/new/key", "new-secret"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cfg, err := parse(t, nil, c.getenv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.IngestEndpoint != c.endpoint || cfg.IngestKeyFile != c.file || cfg.KeySecret != c.key {
+				t.Errorf("got %q, %q, %q; want %q, %q, %q", cfg.IngestEndpoint, cfg.IngestKeyFile, cfg.KeySecret, c.endpoint, c.file, c.key)
+			}
+		})
+	}
+}
+
 func TestFlagsOverrideTheEnvironment(t *testing.T) {
 	cfg, err := parse(t, []string{
 		"--ingest-endpoint=https://flag.example.com", "--interval=30s", "--cluster-name=from-flag",
@@ -100,9 +130,9 @@ func TestFlagsOverrideTheEnvironment(t *testing.T) {
 		"--ingest-key-file=/flag/key", "--listen=:9999",
 		"--stop-deployment=from-flag", "--stop-namespace=flag-ns", "--stop-pod-selector=a=b", "--stop-timeout=20s", "--notice-timeout=15s",
 	}, env(
-		"IMPACT_INGEST_ENDPOINT", "https://env.example.com", "IMPACT_INTERVAL", "10m", "IMPACT_CLUSTER_NAME", "from-env",
+		"IMPACT_ENDPOINT", "https://env.example.com", "IMPACT_INTERVAL", "10m", "IMPACT_CLUSTER_NAME", "from-env",
 		"IMPACT_INCLUDE_NAMESPACES", "x", "IMPACT_EXCLUDE_NAMESPACES", "y", "POD_NAMESPACE", "env-ns", "IMPACT_INJECTION", "disabled",
-		"IMPACT_INGEST_KEY_FILE", "/env/key", "IMPACT_LISTEN", ":1",
+		"IMPACT_API_KEY_FILE", "/env/key", "IMPACT_LISTEN", ":1",
 		"IMPACT_STOP_DEPLOYMENT", "from-env", "IMPACT_STOP_NAMESPACE", "env-ns", "IMPACT_STOP_POD_SELECTOR", "c=d",
 		"IMPACT_STOP_TIMEOUT", "90s", "IMPACT_NOTICE_TIMEOUT", "80s", "IMPACT_UNINSTALL_NOTICE", "false",
 	))
@@ -155,9 +185,9 @@ func TestConfigValidation(t *testing.T) {
 		{"interval has a floor", []string{"--ingest-endpoint=https://i", "--interval=4s"}, env(), "interval"},
 		{"interval of exactly five seconds is fine", []string{"--ingest-endpoint=https://i", "--interval=5s"}, env(), ""},
 		{"interval must parse", []string{"--ingest-endpoint=https://i", "--interval=soon"}, env(), "interval"},
-		{"interval in the environment is checked too", nil, env("IMPACT_INGEST_ENDPOINT", "https://i", "IMPACT_INTERVAL", "1s"), "interval"},
+		{"interval in the environment is checked too", nil, env("IMPACT_ENDPOINT", "https://i", "IMPACT_INTERVAL", "1s"), "interval"},
 		{"injection must be enabled or disabled", []string{"--ingest-endpoint=https://i", "--injection=maybe"}, env(), "injection"},
-		{"bad boolean in the environment", nil, env("IMPACT_INGEST_ENDPOINT", "https://i", "IMPACT_INSECURE_SKIP_TLS_VERIFY", "perhaps"), "IMPACT_INSECURE_SKIP_TLS_VERIFY"},
+		{"bad boolean in the environment", nil, env("IMPACT_ENDPOINT", "https://i", "IMPACT_INSECURE_SKIP_TLS_VERIFY", "perhaps"), "IMPACT_INSECURE_SKIP_TLS_VERIFY"},
 		{"unknown flags are errors", []string{"--ingest-endpoint=https://i", "--nope"}, env(), "nope"},
 
 		{"the uninstall notice needs an endpoint", []string{"--uninstall-notice"}, env(), "ingest endpoint"},
@@ -165,13 +195,13 @@ func TestConfigValidation(t *testing.T) {
 		{"stop timeout must be positive", []string{"--uninstall-notice", "--ingest-endpoint=https://i", "--stop-timeout=0s"}, env(), "stop-timeout"},
 		{"stop timeout must parse", []string{"--uninstall-notice", "--ingest-endpoint=https://i", "--stop-timeout=soon"}, env(), "stop-timeout"},
 		{"notice timeout must be positive", []string{"--uninstall-notice", "--ingest-endpoint=https://i", "--notice-timeout=-1s"}, env(), "notice-timeout"},
-		{"notice timeout must parse", nil, env("IMPACT_UNINSTALL_NOTICE", "true", "IMPACT_INGEST_ENDPOINT", "https://i", "IMPACT_NOTICE_TIMEOUT", "later"), "notice-timeout"},
+		{"notice timeout must parse", nil, env("IMPACT_UNINSTALL_NOTICE", "true", "IMPACT_ENDPOINT", "https://i", "IMPACT_NOTICE_TIMEOUT", "later"), "notice-timeout"},
 		{"a deployment to stop needs a namespace", []string{"--uninstall-notice", "--ingest-endpoint=https://i", "--stop-deployment=reporter"}, env(), "stop namespace"},
 		{"the stop namespace may come from the own namespace", []string{"--uninstall-notice", "--ingest-endpoint=https://i", "--stop-deployment=reporter", "--own-namespace=ns"}, env(), ""},
 		{"a notice with nothing to stop is fine", []string{"--uninstall-notice", "--ingest-endpoint=https://i"}, env(), ""},
 		{"the cloud provider is aws, azure or gcp", []string{"--ingest-endpoint=https://i", "--cloud-provider=azure"}, env(), ""},
 		{"any other cloud provider is refused", []string{"--ingest-endpoint=https://i", "--cloud-provider=oracle"}, env(), "cloud-provider"},
-		{"the cloud provider in the environment is checked too", nil, env("IMPACT_INGEST_ENDPOINT", "https://i", "IMPACT_CLOUD_PROVIDER", "ibm"), "cloud-provider"},
+		{"the cloud provider in the environment is checked too", nil, env("IMPACT_ENDPOINT", "https://i", "IMPACT_CLOUD_PROVIDER", "ibm"), "cloud-provider"},
 		{"stop settings are ignored outside the notice", []string{"--ingest-endpoint=https://i", "--stop-timeout=0s", "--stop-deployment=reporter"}, env(), ""},
 	}
 	for _, tc := range cases {

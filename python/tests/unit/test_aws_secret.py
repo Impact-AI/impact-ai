@@ -224,7 +224,7 @@ def secrets_manager():
 
 
 def settings(manager, **more):
-    return {**CREDENTIALS, "AWS_ENDPOINT_URL_SECRETS_MANAGER": manager.url, "IMPACT_INGEST_KEY_SECRET": ARN, **more}
+    return {**CREDENTIALS, "AWS_ENDPOINT_URL_SECRETS_MANAGER": manager.url, "IMPACT_API_KEY_SECRET": ARN, **more}
 
 
 def test_the_key_is_read_with_the_functions_credentials_in_one_signed_call(secrets_manager):
@@ -238,7 +238,7 @@ def test_the_key_is_read_with_the_functions_credentials_in_one_signed_call(secre
 
 def test_a_function_that_names_no_secret_reads_nothing():
     assert aws_secret.read_ingest_key({**CREDENTIALS}) is None
-    assert aws_secret.read_ingest_key({**CREDENTIALS, "IMPACT_INGEST_KEY_SECRET": "  "}) is None
+    assert aws_secret.read_ingest_key({**CREDENTIALS, "IMPACT_API_KEY_SECRET": "  "}) is None
 
 
 def test_a_server_error_is_tried_once_more_and_a_refusal_is_not(secrets_manager):
@@ -260,13 +260,13 @@ def test_a_missing_secret_and_missing_credentials_say_what_is_missing(secrets_ma
     with pytest.raises(aws_secret.SecretError, match="no secret by that name"):
         aws_secret.read_ingest_key(settings(manager))
     with pytest.raises(aws_secret.SecretError, match="no credentials"):
-        aws_secret.read_ingest_key({"IMPACT_INGEST_KEY_SECRET": ARN, "AWS_REGION": "eu-west-1"})
+        aws_secret.read_ingest_key({"IMPACT_API_KEY_SECRET": ARN, "AWS_REGION": "eu-west-1"})
 
 
 def test_an_endpoint_that_cannot_be_reached_ends_within_the_bound():
     environ = {
         **CREDENTIALS,
-        "IMPACT_INGEST_KEY_SECRET": ARN,
+        "IMPACT_API_KEY_SECRET": ARN,
         "AWS_ENDPOINT_URL_SECRETS_MANAGER": "http://127.0.0.1:9",
         "IMPACT_LAMBDA_KEY_TIMEOUT_MS": "300",
     }
@@ -277,7 +277,7 @@ def test_an_endpoint_that_cannot_be_reached_ends_within_the_bound():
 
 
 def test_an_endpoint_that_accepts_and_never_answers_ends_at_the_bound():
-    environ = {**CREDENTIALS, "IMPACT_INGEST_KEY_SECRET": ARN, "IMPACT_LAMBDA_KEY_TIMEOUT_MS": "200"}
+    environ = {**CREDENTIALS, "IMPACT_API_KEY_SECRET": ARN, "IMPACT_LAMBDA_KEY_TIMEOUT_MS": "200"}
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)

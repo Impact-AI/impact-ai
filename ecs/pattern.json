@@ -17,7 +17,7 @@
     "goMemLimit": "52MiB",
     "configEnvironmentVariable": "IMPACT_COLLECTOR_CONFIG",
     "configFile": "collector/config.yaml",
-    "keyEnvironmentVariable": "IMPACT_INGEST_KEY",
+    "keyEnvironmentVariable": "IMPACT_API_KEY",
     "secretField": "ingest-key"
   },
   "languages": {

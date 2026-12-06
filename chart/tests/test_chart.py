@@ -677,13 +677,13 @@ def test_the_gateway_adds_the_cluster_id_and_forwards_with_the_key(docs):
     assert attributes["k8s.cluster.uid"]["action"] == "upsert"
     assert attributes["k8s.cluster.name"]["value"] == "test-cluster"
     exporter = config["exporters"]["otlp_http"]
-    assert exporter["endpoint"] == "${env:IMPACT_INGEST_ENDPOINT}"
-    assert exporter["headers"]["authorization"] == "Bearer ${env:IMPACT_INGEST_KEY}"
+    assert exporter["endpoint"] == "${env:IMPACT_ENDPOINT}"
+    assert exporter["headers"]["authorization"] == "Bearer ${env:IMPACT_API_KEY}"
     assert config["service"]["pipelines"]["traces"]["exporters"] == ["otlp_http"]
     assert set(config["service"]["pipelines"]) == {"traces", "logs"}  # log events: test_chart_gateway_logs.py
     deployment = find(docs, "Deployment", "impact-ai-gateway")["spec"]["template"]
     container = deployment["spec"]["containers"][0]
-    assert {"name": "IMPACT_INGEST_ENDPOINT", "value": "https://ingest.example.test"} in container["env"]
+    assert {"name": "IMPACT_ENDPOINT", "value": "https://ingest.example.test"} in container["env"]
     assert "checksum/key" in deployment["metadata"]["annotations"]
 
 

@@ -345,9 +345,9 @@ def test_the_nodejs_function_is_valid_and_bundles_the_sdk_the_fixture_locks(tmp_
 def test_a_layer_side_that_names_a_secret_carries_no_key_and_a_plain_side_never_names_it():
     arn = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:impact-ai/timings-AbCdEf"
     named = timings.function_environment(layer=True, secret=arn)
-    assert named["IMPACT_INGEST_KEY_SECRET"] == arn and "OTEL_EXPORTER_OTLP_HEADERS" not in named
+    assert named["IMPACT_API_KEY_SECRET"] == arn and "OTEL_EXPORTER_OTLP_HEADERS" not in named
     plain = timings.function_environment(layer=False, secret=arn)
-    assert "IMPACT_INGEST_KEY_SECRET" not in plain and "AWS_LAMBDA_EXEC_WRAPPER" not in plain
+    assert "IMPACT_API_KEY_SECRET" not in plain and "AWS_LAMBDA_EXEC_WRAPPER" not in plain
     assert "OTEL_EXPORTER_OTLP_HEADERS" in timings.function_environment(layer=True)
     assert not set(named) & RESERVED
 
@@ -363,15 +363,13 @@ def test_the_aws_mode_creates_a_nodejs_function_with_the_secret_and_the_sdk_in_i
     create = next(call for call in fake.calls if call[1] == "create-function")
     assert create[create.index("--runtime") + 1] == "nodejs22.x"
     created = json.loads(create[create.index("--environment") + 1])["Variables"]
-    assert created["IMPACT_INGEST_KEY_SECRET"] == secret
+    assert created["IMPACT_API_KEY_SECRET"] == secret
     changed = [
         json.loads(c[c.index("--environment") + 1])["Variables"]
         for c in fake.calls
         if c[1] == "update-function-configuration"
     ]
-    assert len(changed) == 2 and all(v["IMPACT_INGEST_KEY_SECRET"] == secret for v in changed), (
-        "every cold start keeps it"
-    )
+    assert len(changed) == 2 and all(v["IMPACT_API_KEY_SECRET"] == secret for v in changed), "every cold start keeps it"
     code = tmp_path / "code"
     code.mkdir()
     for name in timings.NODE_CODE_FILES:
@@ -411,8 +409,7 @@ def test_the_standin_runtime_loads_the_handler_then_times_each_invocation(tmp_pa
 def test_the_local_mode_names_the_layers_secret_and_points_the_layer_at_the_stub():
     env = timings.local_environment(layer=True, memory=0 or 512, task=Path("/t"), state=Path("/s"))
     assert (
-        env["IMPACT_INGEST_KEY_SECRET"].startswith("arn:aws:secretsmanager:")
-        and "OTEL_EXPORTER_OTLP_HEADERS" not in env
+        env["IMPACT_API_KEY_SECRET"].startswith("arn:aws:secretsmanager:") and "OTEL_EXPORTER_OTLP_HEADERS" not in env
     )
     assert env["AWS_ENDPOINT_URL_SECRETS_MANAGER"] == f"http://127.0.0.1:{timings.SECRETS_PORT}"
     assert env["AWS_LAMBDA_EXEC_WRAPPER"] == "/opt/impact-ai-instrument"

@@ -485,7 +485,7 @@ def function_environment(*, layer: bool, secret: str | None = None) -> dict[str,
         "OTEL_EXPORTER_OTLP_CERTIFICATE": CA_BUNDLE,
     }
     if layer and secret:
-        env["IMPACT_INGEST_KEY_SECRET"] = secret
+        env["IMPACT_API_KEY_SECRET"] = secret
     else:
         env["OTEL_EXPORTER_OTLP_HEADERS"] = "authorization=Bearer%20timings"
     if layer:

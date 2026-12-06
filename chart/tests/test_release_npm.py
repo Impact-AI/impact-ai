@@ -85,7 +85,10 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="the script
 
 @pytest.mark.parametrize(
     ("repository", "message"),
-    [(None, "refusing to publish from outside GitHub Actions"), ("some-fork/development-copy", "refusing to publish from some-fork")],
+    [
+        (None, "refusing to publish from outside GitHub Actions"),
+        ("some-fork/development-copy", "refusing to publish from some-fork"),
+    ],
     ids=["on a workstation", "in another repository"],
 )  # fmt: skip
 def test_it_publishes_from_the_release_workflow_of_the_public_repository_alone(npm, repository, message):

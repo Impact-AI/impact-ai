@@ -150,7 +150,7 @@ def test_tokens_are_found(token):
 
 
 def test_a_bearer_reference_to_an_environment_variable_is_not_a_token():
-    assert categories("authorization: Bearer ${env:IMPACT_INGEST_KEY}") == set()
+    assert categories("authorization: Bearer ${env:IMPACT_API_KEY}") == set()
     assert categories("Bearer " + "x" * 30) == {"token"}
 
 

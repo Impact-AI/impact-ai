@@ -70,7 +70,7 @@ function secretsManager(answers) {
 }
 
 function settings(manager, more) {
-  return Object.assign({}, CREDENTIALS, { AWS_ENDPOINT_URL_SECRETS_MANAGER: manager.url, IMPACT_INGEST_KEY_SECRET: ARN }, more);
+  return Object.assign({}, CREDENTIALS, { AWS_ENDPOINT_URL_SECRETS_MANAGER: manager.url, IMPACT_API_KEY_SECRET: ARN }, more);
 }
 
 test("the signature is the one of AWS's published get-vanilla vector", () => {
@@ -145,7 +145,7 @@ test('the key is read with the functions credentials in one signed call', async 
 
 test('a function that names no secret reads nothing', async () => {
   assert.equal(await secret.readIngestKey(Object.assign({}, CREDENTIALS)), null);
-  assert.equal(await secret.readIngestKey(Object.assign({}, CREDENTIALS, { IMPACT_INGEST_KEY_SECRET: '  ' })), null);
+  assert.equal(await secret.readIngestKey(Object.assign({}, CREDENTIALS, { IMPACT_API_KEY_SECRET: '  ' })), null);
 });
 
 test('a server error is tried once more and a refusal is not', async () => {
@@ -178,7 +178,7 @@ test('a missing secret and missing credentials say what is missing', async () =>
   } finally {
     manager.close();
   }
-  await assert.rejects(secret.readIngestKey({ IMPACT_INGEST_KEY_SECRET: ARN, AWS_REGION: 'eu-west-1' }), /no credentials/);
+  await assert.rejects(secret.readIngestKey({ IMPACT_API_KEY_SECRET: ARN, AWS_REGION: 'eu-west-1' }), /no credentials/);
 });
 
 test('an endpoint that cannot be reached ends within the bound', async () => {
@@ -234,7 +234,7 @@ test('a key that cannot be read is one warning without a value, and the function
   try {
     assert.equal(await lambda.loadIngestKey({ env: settings(manager) }), false);
     assert.deepEqual(otlp.exporterHeaders({ OTEL_EXPORTER_OTLP_ENDPOINT: 'https://x' }), {});
-    assert.equal(await lambda.loadIngestKey({ env: { IMPACT_INGEST_KEY_SECRET: ARN } }), false, 'no credentials: no throw');
+    assert.equal(await lambda.loadIngestKey({ env: { IMPACT_API_KEY_SECRET: ARN } }), false, 'no credentials: no throw');
   } finally {
     manager.close();
   }

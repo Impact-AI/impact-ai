@@ -16,7 +16,7 @@ import (
 func checkIngestEndpoint(endpoint string, allowInsecure bool) error {
 	u, err := url.Parse(endpoint)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("ingest endpoint: want https://host[:port], got %q (set --ingest-endpoint or IMPACT_INGEST_ENDPOINT)", endpoint)
+		return fmt.Errorf("ingest endpoint: want https://host[:port], got %q (set --ingest-endpoint or IMPACT_ENDPOINT)", endpoint)
 	}
 	if u.Scheme == "http" && !allowInsecure && !isLoopback(u.Hostname()) {
 		return fmt.Errorf("ingest endpoint: %q is plain http, which would send the ingest key (or the install token) in clear; use https (a test server is allowed with --allow-insecure-ingest)", endpoint)

@@ -101,8 +101,8 @@ fi
 env_file="$(at "$etc/collector.env")"
 {
   echo "# Written by impact.ai's install.sh: settings only, never the key."
-  [ -n "$endpoint" ] && echo "IMPACT_INGEST_ENDPOINT=$endpoint"
-  [ -n "$key_secret" ] && { echo "IMPACT_KEY_SECRET=$key_secret"; echo "AWS_REGION=$region"; }
+  [ -n "$endpoint" ] && echo "IMPACT_ENDPOINT=$endpoint"
+  [ -n "$key_secret" ] && { echo "IMPACT_API_KEY_SECRET=$key_secret"; echo "AWS_REGION=$region"; }
   echo "IMPACT_AI_PREFIX=$prefix"
   echo "IMPACT_AI_ETC=$etc"
 } > "$env_file.new"

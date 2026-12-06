@@ -66,9 +66,9 @@ data:
         send_batch_size: 512
     exporters:
       otlp_http:
-        endpoint: ${env:IMPACT_INGEST_ENDPOINT}
+        endpoint: ${env:IMPACT_ENDPOINT}
         headers:
-          authorization: Bearer ${env:IMPACT_INGEST_KEY}
+          authorization: Bearer ${env:IMPACT_API_KEY}
         compression: gzip
         timeout: 10s
         retry_on_failure:

@@ -6,8 +6,8 @@
 import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-export const KEY = "IMPACT_INGEST_KEY";
-export const ENDPOINT = "IMPACT_INGEST_ENDPOINT";
+export const KEY = "IMPACT_API_KEY";
+export const ENDPOINT = "IMPACT_ENDPOINT";
 
 function assignment(name) {
   return new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`);
@@ -22,7 +22,7 @@ function readText(file) {
   }
 }
 
-/** Whether the folder's .env already gives IMPACT_INGEST_KEY a value. */
+/** Whether the folder's .env already gives IMPACT_API_KEY a value. */
 export function holdsKey(folder) {
   const text = readText(path.join(folder, ".env"));
   if (text === null) return false;

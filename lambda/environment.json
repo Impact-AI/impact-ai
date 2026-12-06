@@ -15,7 +15,7 @@
       "why": "where the spans go: the environment's ingest"
     },
     {
-      "name": "IMPACT_INGEST_KEY_SECRET",
+      "name": "IMPACT_API_KEY_SECRET",
       "maxValueBytes": 160,
       "example": "arn:aws:secretsmanager:eu-central-1:123456789012:secret:impact-ai/ingest-AbCdEf",
       "why": "the customer's own secret that holds the ingest key (its name, or the ARN that reporter exchange-aws prints): the layer reads the key from it once, at cold start, and keeps it in the process; the key is in no environment variable. The function's role needs secretsmanager:GetSecretValue on that one secret (and kms:Decrypt for a key the customer manages)"

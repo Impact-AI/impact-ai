@@ -69,8 +69,8 @@ func parseCover(args []string, getenv func(string) string, stderr io.Writer) (co
 	}
 	fs := flag.NewFlagSet("reporter cover", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	endpoint := fs.String("ingest-endpoint", str("", "IMPACT_INGEST_ENDPOINT"), "base URL of ingest, for example https://ingest.impact.ai (env IMPACT_INGEST_ENDPOINT)")
-	keyFile := fs.String("ingest-key-file", str(defaultKeyFile, "IMPACT_INGEST_KEY_FILE"), "file holding the install key, read again at every poll (env IMPACT_INGEST_KEY_FILE)")
+	endpoint := fs.String("ingest-endpoint", str("", envNames("IMPACT_ENDPOINT")...), "base URL of ingest, for example https://ingest.impact.ai (env IMPACT_ENDPOINT)")
+	keyFile := fs.String("ingest-key-file", str(defaultKeyFile, envNames("IMPACT_API_KEY_FILE")...), "file holding the install key, read again at every poll (env IMPACT_API_KEY_FILE)")
 	instrumentation := fs.String("instrumentation", str("", "IMPACT_INSTRUMENTATION"), "the Instrumentation resource to ask the Operator for, <namespace>/<name>, for example impact-ai/impact (env IMPACT_INSTRUMENTATION)")
 	listen := fs.String("listen", str(defaultCoverListen, "IMPACT_COVER_LISTEN"), "address of the TLS webhook (env IMPACT_COVER_LISTEN)")
 	healthListen := fs.String("health-listen", str(defaultCoverHealthListen, "IMPACT_COVER_HEALTH_LISTEN"), "address for /healthz and /readyz, plain HTTP (env IMPACT_COVER_HEALTH_LISTEN)")

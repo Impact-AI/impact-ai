@@ -487,6 +487,23 @@ def test_a_change_to_the_package_runs_every_library_on_the_canary_python_and_a_f
 FIXTURE_APP = {"openai", "anthropic", "botocore"}
 
 
+def test_an_image_in_the_change_is_read_without_stopping_the_selection(repository):
+    # A release's pull request in the public repository changes every file since the release before it, images too.
+    png = bytes.fromhex("89504e470d0a1a0a0000000d49484452")
+    (repository / "docs").mkdir()
+    (repository / "docs" / "logo.png").write_bytes(png)
+    git(repository, "add", "-A")
+    git(repository, "commit", "-q", "--no-verify", "-m", "an image on main")
+    git(repository, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(repository, "checkout", "-q", "-b", "change")
+    (repository / "docs" / "logo.png").write_bytes(png + b"\xff\xfe")
+    (repository / "docs" / "banner.png").write_bytes(png)
+    git(repository, "add", "-A")
+    git(repository, "commit", "-q", "--no-verify", "-m", "images changed")
+    (repository / "docs" / "new.png").write_bytes(png)  # not committed yet: counts
+    assert qualify.select({}) == []
+
+
 def test_when_the_change_cannot_be_read_every_cell_runs(repository, capsys):
     assert qualify.select({"CELLS_BASE": "no-such-revision"}) == list(qualify.LIBRARIES)
     assert "every cell" in capsys.readouterr().err

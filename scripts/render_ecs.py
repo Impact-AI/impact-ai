@@ -120,7 +120,7 @@ def change(args: argparse.Namespace) -> dict:
                 "readonlyRootFilesystem": True,
                 "linuxParameters": {"capabilities": {"drop": ["ALL"]}},
                 "environment": [
-                    {"name": "IMPACT_INGEST_ENDPOINT", "value": args.ingest_endpoint},
+                    {"name": "IMPACT_ENDPOINT", "value": args.ingest_endpoint},
                     {"name": "GOMEMLIMIT", "value": collector["goMemLimit"]},
                     *({"name": k, "value": v} for k, v in placement.items()),
                     {"name": collector["configEnvironmentVariable"], "value": collector_config()},

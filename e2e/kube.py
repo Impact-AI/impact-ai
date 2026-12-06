@@ -31,7 +31,7 @@ PRODUCT = "prod_e2e"
 # A cluster name is free text from the install command, and the Collector reads ${...} in what its configuration holds:
 # this one has a reference to the gateway's key in it, which has to reach the spans, the inventory and the final notice
 # as the text it is.
-CLUSTER_NAME = "kind-e2e ${env:IMPACT_INGEST_KEY} $"
+CLUSTER_NAME = "kind-e2e ${env:IMPACT_API_KEY} $"
 
 SYSTEM_NAMESPACES = {"kube-system", "kube-public", "kube-node-lease", "impact-ai"}
 # The cloud identity the install command carries (Cover your AI fills it in for a discovered cluster): in the

@@ -30,7 +30,7 @@ func TestExchangeAWSNamesEveryProblemAndSendsNothing(t *testing.T) {
 
 func TestExchangeAWSWithoutCredentialsFailsBeforeAnythingIsSent(t *testing.T) {
 	env := map[string]string{
-		"IMPACT_INGEST_ENDPOINT": "https://ingest.example.com", "IMPACT_PRODUCT_ID": "p1", "IMPACT_KEY_SECRET": "impact-ai/ingest",
+		"IMPACT_ENDPOINT": "https://ingest.example.com", "IMPACT_PRODUCT_ID": "p1", "IMPACT_API_KEY_SECRET": "impact-ai/ingest",
 		"AWS_REGION": "eu-west-1", "IMPACT_INSTALL_TOKEN": "impactinstall_dev_abcdefghijklmnopqrstuvwxyz0123456789ABCD",
 		"AWS_SHARED_CREDENTIALS_FILE": "/nonexistent", "IMPACT_EXCHANGE_TIMEOUT": "5s",
 	}

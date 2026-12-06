@@ -176,7 +176,7 @@ try { input = readFileSync(0, "utf8"); } catch {}
 if (process.env.FAKE_AGENT_LOG) {
   appendFileSync(process.env.FAKE_AGENT_LOG, JSON.stringify({
     program, argv: process.argv.slice(2), stdin: input, cwd: process.cwd(),
-    key: process.env.IMPACT_INGEST_KEY ?? null, endpoint: process.env.IMPACT_INGEST_ENDPOINT ?? null,
+    key: process.env.IMPACT_API_KEY ?? null, endpoint: process.env.IMPACT_ENDPOINT ?? null,
   }) + "\\n");
 }
 const mode = process.env.FAKE_AGENT_MODE || "success";
@@ -211,8 +211,8 @@ console.log((mode === "norun" ? done.filter((line) => !line.includes("IMPACT-RUN
 const FAKE_APP = `// The application the fake agent names: records the variables it was given, prints the key (which the command must
 // hide), and exits with FAKE_APP_EXIT; with FAKE_APP_SERVE it keeps running until stopped.
 const { writeFileSync } = require("node:fs");
-writeFileSync("run.json", JSON.stringify({ key: process.env.IMPACT_INGEST_KEY, endpoint: process.env.IMPACT_INGEST_ENDPOINT, pid: process.pid }));
-console.log("the application ran with " + process.env.IMPACT_INGEST_KEY);
+writeFileSync("run.json", JSON.stringify({ key: process.env.IMPACT_API_KEY, endpoint: process.env.IMPACT_ENDPOINT, pid: process.pid }));
+console.log("the application ran with " + process.env.IMPACT_API_KEY);
 if (process.env.FAKE_APP_SERVE) setInterval(() => {}, 1000);
 else process.exit(Number(process.env.FAKE_APP_EXIT || 0));
 `;

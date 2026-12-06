@@ -3,7 +3,7 @@
 
 // The ingest key of a Lambda function, read at cold start from the customer's own AWS Secrets Manager secret.
 //
-// The function names the secret (IMPACT_INGEST_KEY_SECRET: its name or its ARN, which `reporter exchange-aws` prints), never
+// The function names the secret (IMPACT_API_KEY_SECRET: its name or its ARN, which `reporter exchange-aws` prints), never
 // the key. The layer asks Secrets Manager for it once, during init (lambda/handler.mjs awaits it before the function's own
 // module loads), with the credentials Lambda gives the function's role (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and
 // AWS_SESSION_TOKEN), signed with SigV4 on Node's own modules: no AWS SDK is loaded and nothing of the function's is touched.
@@ -22,7 +22,7 @@ const crypto = require('crypto');
 const http = require('http');
 const https = require('https');
 
-const SECRET_ENV = 'IMPACT_INGEST_KEY_SECRET';
+const SECRET_ENV = 'IMPACT_API_KEY_SECRET';
 const TIMEOUT_ENV = 'IMPACT_LAMBDA_KEY_TIMEOUT_MS';
 const ENDPOINT_ENV = 'AWS_ENDPOINT_URL_SECRETS_MANAGER'; // AWS's own setting for another endpoint (a VPC endpoint, a test double)
 const TIMEOUT_MS = 2000;

@@ -389,7 +389,7 @@ FUNCTION: Function | None = None
 
 
 def read_ingest_key(env: Mapping[str, str]) -> None:
-    """When the function names a secret (IMPACT_INGEST_KEY_SECRET), read the ingest key from it and keep it in the
+    """When the function names a secret (IMPACT_API_KEY_SECRET), read the ingest key from it and keep it in the
     process (aws_secret). Never raises: a key that cannot be read leaves the spans to go out without one, which ingest
     refuses with 401 and the row on impact.ai says so. The reason is one line of the package's log, naming no value."""
     try:

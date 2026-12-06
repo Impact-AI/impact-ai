@@ -141,7 +141,7 @@ def test_the_installer_puts_the_package_in_place_and_keeps_the_key_out_of_every_
     assert (opt / "payload" / "nodejs" / "autoinstrumentation.js").exists()
     assert stat.S_IMODE((etc / "ingest-key").stat().st_mode) == 0o600
     environment = (etc / "collector.env").read_text()
-    assert "IMPACT_INGEST_ENDPOINT=https://ingest.example.com" in environment and KEY not in environment
+    assert "IMPACT_ENDPOINT=https://ingest.example.com" in environment and KEY not in environment
     unit = (tmp_path / "root" / "etc" / "systemd" / "system" / "impact-ai-collector.service").read_text()
     assert "LoadCredential=ingest-key:/etc/impact-ai/ingest-key" in unit
     assert "ExecStart=/opt/impact-ai/libexec/impact-ai-collector" in unit and "NoNewPrivileges=yes" in unit
@@ -159,10 +159,7 @@ def test_a_second_run_replaces_the_files_and_keeps_the_key(package, tmp_path):
     (root / "opt" / "impact-ai" / "bin" / "otelcol").write_text("changed")
     install(directory, root)
     assert (root / "etc" / "impact-ai" / "ingest-key").read_text() == KEY
-    assert (
-        "IMPACT_INGEST_ENDPOINT=https://ingest.example.com"
-        in (root / "etc" / "impact-ai" / "collector.env").read_text()
-    )
+    assert "IMPACT_ENDPOINT=https://ingest.example.com" in (root / "etc" / "impact-ai" / "collector.env").read_text()
     assert (root / "opt" / "impact-ai" / "bin" / "otelcol").read_text().startswith("#!/bin/sh")
 
 
@@ -180,7 +177,7 @@ def test_the_key_can_stay_in_the_customers_own_secret(package, tmp_path):
         "eu-west-1",
     )
     environment = (root / "etc" / "impact-ai" / "collector.env").read_text()
-    assert "IMPACT_KEY_SECRET=impact-ai/ingest" in environment and "AWS_REGION=eu-west-1" in environment
+    assert "IMPACT_API_KEY_SECRET=impact-ai/ingest" in environment and "AWS_REGION=eu-west-1" in environment
     assert not (root / "etc" / "impact-ai" / "ingest-key").exists()
     assert "LoadCredential" not in (root / "etc" / "systemd" / "system" / "impact-ai-collector.service").read_text()
 
@@ -350,7 +347,7 @@ def start_service(tree: Path, tmp_path: Path, ingest: Ingest, extra_env: dict, *
         **extra_env,
     }
     # The installer wrote an https address: the test's ingest speaks plain HTTP.
-    environment["IMPACT_INGEST_ENDPOINT"] = ingest.url
+    environment["IMPACT_ENDPOINT"] = ingest.url
     return subprocess.Popen(  # noqa: S603
         [str(root / "opt" / "impact-ai" / "libexec" / "impact-ai-collector")],
         env=environment,

@@ -102,20 +102,20 @@ test("each agent's invocation: non-interactive, narrow, the prompt where the age
 test(".env: the two variables replace their lines or are added, other lines stay, a new file is the owner's only", () => {
   const dir = scratch();
   assert.equal(holdsKey(dir), false);
-  writeEnv(dir, { IMPACT_INGEST_KEY: "fixture-key-1", IMPACT_INGEST_ENDPOINT: "https://ingest.example.com/v1/traces" });
+  writeEnv(dir, { IMPACT_API_KEY: "fixture-key-1", IMPACT_ENDPOINT: "https://ingest.example.com/v1/traces" });
   assert.equal(statSync(path.join(dir, ".env")).mode & 0o777, 0o600);
   assert.equal(holdsKey(dir), true);
   writeFileSync(
     path.join(dir, ".env"),
-    "A=1\nexport IMPACT_INGEST_KEY=old\nB=2\nIMPACT_INGEST_KEY=older\r\nIMPACT_INGEST_ENDPOINT=x",
+    "A=1\nexport IMPACT_API_KEY=old\nB=2\nIMPACT_API_KEY=older\r\nIMPACT_ENDPOINT=x",
   );
-  writeEnv(dir, { IMPACT_INGEST_KEY: "fixture-key-2", IMPACT_INGEST_ENDPOINT: "https://ingest.example.com/v1/traces" });
+  writeEnv(dir, { IMPACT_API_KEY: "fixture-key-2", IMPACT_ENDPOINT: "https://ingest.example.com/v1/traces" });
   assert.equal(
     readFileSync(path.join(dir, ".env"), "utf8"),
-    "A=1\nIMPACT_INGEST_KEY=fixture-key-2\nB=2\nIMPACT_INGEST_ENDPOINT=https://ingest.example.com/v1/traces\n",
+    "A=1\nIMPACT_API_KEY=fixture-key-2\nB=2\nIMPACT_ENDPOINT=https://ingest.example.com/v1/traces\n",
   );
-  assert.deepEqual(readEnvValues(dir, ["IMPACT_INGEST_KEY", "B"]), { IMPACT_INGEST_KEY: "fixture-key-2", B: "2" });
-  writeFileSync(path.join(dir, ".env"), "IMPACT_INGEST_KEY=\n");
+  assert.deepEqual(readEnvValues(dir, ["IMPACT_API_KEY", "B"]), { IMPACT_API_KEY: "fixture-key-2", B: "2" });
+  writeFileSync(path.join(dir, ".env"), "IMPACT_API_KEY=\n");
   assert.equal(holdsKey(dir), false, "an empty value holds no key");
 });
 
@@ -127,10 +127,10 @@ test(".env values: plain ones bare, others quoted, never a line break", () => {
   assert.throws(() => formatValue("two\nlines"));
   assert.throws(() => formatValue(""));
   const dir = scratch();
-  writeEnv(dir, { IMPACT_INGEST_KEY: "a b", IMPACT_INGEST_ENDPOINT: 'say "it\'s"' });
-  assert.deepEqual(readEnvValues(dir, ["IMPACT_INGEST_KEY", "IMPACT_INGEST_ENDPOINT"]), {
-    IMPACT_INGEST_KEY: "a b",
-    IMPACT_INGEST_ENDPOINT: 'say "it\'s"',
+  writeEnv(dir, { IMPACT_API_KEY: "a b", IMPACT_ENDPOINT: 'say "it\'s"' });
+  assert.deepEqual(readEnvValues(dir, ["IMPACT_API_KEY", "IMPACT_ENDPOINT"]), {
+    IMPACT_API_KEY: "a b",
+    IMPACT_ENDPOINT: 'say "it\'s"',
   });
 });
 

@@ -53,8 +53,8 @@ def test_a_task_in_the_pattern_traces_the_application_and_only_the_collector_hol
         name = f"kit-test-ecs-{uuid.uuid4().hex[:6]}"
         names.append(name)
         env = {e["name"]: e["value"] for e in collector["environment"]}
-        env["IMPACT_INGEST_ENDPOINT"] = mock.internal_url  # the mock speaks plain HTTP
-        env["IMPACT_INGEST_KEY"] = KEY  # what ECS puts there from the secret
+        env["IMPACT_ENDPOINT"] = mock.internal_url  # the mock speaks plain HTTP
+        env["IMPACT_API_KEY"] = KEY  # what ECS puts there from the secret
         flags = [x for k, v in env.items() for x in ("-e", f"{k}={v}")]
         run("run", "-d", "--name", name, "--network", network.name, "-p", "127.0.0.1::8000", *flags, collector["image"],
             *collector["command"])  # fmt: skip

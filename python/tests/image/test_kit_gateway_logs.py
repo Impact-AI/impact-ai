@@ -38,7 +38,7 @@ UID = "4e5622e7-f420-499c-9662-50af7f8a64b9"
 ARN = "arn:aws:eks:eu-west-1:012345678901:cluster/prod-eks"
 # A cluster name is free text from the install command: this one holds a reference to the gateway's key, which has to
 # reach the log records as the text it is (the escape itself is tested in chart/tests/test_chart_gateway_literals.py).
-CLUSTER_NAME = "prod ${env:IMPACT_INGEST_KEY} $"
+CLUSTER_NAME = "prod ${env:IMPACT_API_KEY} $"
 CLUSTER = {
     "k8s.cluster.uid": UID,
     "k8s.cluster.name": CLUSTER_NAME,
@@ -181,7 +181,7 @@ def gateway(network, mock):
             IMAGE,
             network=network,
             command=["--config=/conf/config.yaml"],
-            env={"IMPACT_INGEST_ENDPOINT": mock.internal_url, "IMPACT_INGEST_KEY": KEY},
+            env={"IMPACT_ENDPOINT": mock.internal_url, "IMPACT_API_KEY": KEY},
             volumes={str(directory): "/conf:ro"},
             publish=4318,
             extra_args=["-p", "127.0.0.1::8888"] if metrics else None,

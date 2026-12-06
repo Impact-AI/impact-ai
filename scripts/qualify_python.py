@@ -340,11 +340,14 @@ def write(table: dict, path: Path) -> None:
 
 
 def git(*args: str) -> str:
+    # A changed file may be an image: what is not UTF-8 reads as replacement characters, which no rule here matches.
     return subprocess.run(  # noqa: S603 - git with arguments of this script
         ["git", *args],  # noqa: S607
         cwd=ROOT,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     ).stdout
 
@@ -371,7 +374,7 @@ def content(revision: str | None, path: str) -> str | None:
     """A file at a revision, or in the working tree (revision None); None when it is not there."""
     if revision is None:
         file = ROOT / path
-        return file.read_text() if file.is_file() else None
+        return file.read_text(encoding="utf-8", errors="replace") if file.is_file() else None
     try:
         return git("show", f"{revision}:{path}")
     except subprocess.CalledProcessError:

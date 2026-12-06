@@ -86,6 +86,31 @@ func splitList(s string) []string {
 	return out
 }
 
+// deprecatedEnv gives each renamed setting its earlier name, still read until 1.0.0 when the new one is not set.
+var deprecatedEnv = map[string]string{
+	"IMPACT_ENDPOINT":       "IMPACT_INGEST_ENDPOINT",
+	"IMPACT_API_KEY_FILE":   "IMPACT_INGEST_KEY_FILE",
+	"IMPACT_API_KEY_SECRET": "IMPACT_KEY_SECRET",
+}
+
+// envNames is a setting's name and then its earlier one, in the order they are read.
+func envNames(name string) []string {
+	if old, ok := deprecatedEnv[name]; ok {
+		return []string{name, old}
+	}
+	return []string{name}
+}
+
+// envOr reads a setting by its name, then by its earlier one, and gives def when neither is set.
+func envOr(getenv func(string) string, name, def string) string {
+	for _, n := range envNames(name) {
+		if v := getenv(n); v != "" {
+			return v
+		}
+	}
+	return def
+}
+
 // ParseConfig reads the flags in args, falling back to the environment.
 func ParseConfig(args []string, getenv func(string) string, stderr io.Writer) (Config, error) {
 	var problems []error
@@ -118,8 +143,8 @@ func ParseConfig(args []string, getenv func(string) string, stderr io.Writer) (C
 	var cfg Config
 	fs := flag.NewFlagSet("reporter", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	endpoint := fs.String("ingest-endpoint", str("IMPACT_INGEST_ENDPOINT"), "base URL of ingest, for example https://ingest.impact.ai (env IMPACT_INGEST_ENDPOINT)")
-	keyFile := fs.String("ingest-key-file", strOr(defaultKeyFile, "IMPACT_INGEST_KEY_FILE"), "file holding the ingest key, read again every cycle (env IMPACT_INGEST_KEY_FILE)")
+	endpoint := fs.String("ingest-endpoint", str(envNames("IMPACT_ENDPOINT")...), "base URL of ingest, for example https://ingest.impact.ai (env IMPACT_ENDPOINT)")
+	keyFile := fs.String("ingest-key-file", strOr(defaultKeyFile, envNames("IMPACT_API_KEY_FILE")...), "file holding the ingest key, read again every cycle (env IMPACT_API_KEY_FILE)")
 	interval := fs.String("interval", strOr(defaultInterval.String(), "IMPACT_INTERVAL"), "time between snapshots, at least 5s (env IMPACT_INTERVAL)")
 	clusterName := fs.String("cluster-name", str("IMPACT_CLUSTER_NAME"), "optional cluster name shown next to the cluster ID (env IMPACT_CLUSTER_NAME)")
 	cloudProvider := fs.String("cloud-provider", str("IMPACT_CLOUD_PROVIDER"), "optional cloud the cluster runs in: aws, azure or gcp (env IMPACT_CLOUD_PROVIDER)")
@@ -151,7 +176,7 @@ func ParseConfig(args []string, getenv func(string) string, stderr io.Writer) (C
 	stopTimeout := fs.String("stop-timeout", strOr(defaultStopTimeout.String(), "IMPACT_STOP_TIMEOUT"), "uninstall notice: how long to wait for the pods to exit (env IMPACT_STOP_TIMEOUT)")
 	coverDeployment := fs.String("cover-deployment", str("IMPACT_COVER_DEPLOYMENT"), "uninstall notice: the cover pod's Deployment, scaled to zero beside the reporter (env IMPACT_COVER_DEPLOYMENT)")
 	coverSelector := fs.String("cover-pod-selector", str("IMPACT_COVER_POD_SELECTOR"), "uninstall notice: label selector of the cover pod's pods, which are waited for (env IMPACT_COVER_POD_SELECTOR)")
-	keySecret := fs.String("key-secret", str("IMPACT_KEY_SECRET"), "uninstall notice: the Secret that holds the ingest key, deleted after the notice (env IMPACT_KEY_SECRET)")
+	keySecret := fs.String("key-secret", str(envNames("IMPACT_API_KEY_SECRET")...), "uninstall notice: the Secret that holds the ingest key, deleted after the notice (env IMPACT_API_KEY_SECRET)")
 	noticeTimeout := fs.String("notice-timeout", strOr(defaultNoticeTimeout.String(), "IMPACT_NOTICE_TIMEOUT"), "uninstall notice: total time to build and send the notice, retries included (env IMPACT_NOTICE_TIMEOUT)")
 
 	if err := fs.Parse(args); err != nil {

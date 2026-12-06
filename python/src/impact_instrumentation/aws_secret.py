@@ -2,7 +2,7 @@
 
 """The ingest key of a Lambda function, read at cold start from the customer's own AWS Secrets Manager secret.
 
-The function names the secret (IMPACT_INGEST_KEY_SECRET: its name or its ARN, which `reporter exchange-aws` prints),
+The function names the secret (IMPACT_API_KEY_SECRET: its name or its ARN, which `reporter exchange-aws` prints),
 never the key. The layer asks Secrets Manager for it once, during init, with the credentials Lambda gives the
 function's role (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN), signed with SigV4 by the standard
 library alone: no AWS SDK is loaded, and nothing of the function's own is touched. The key is held in this process
@@ -30,7 +30,7 @@ import time
 import urllib.parse
 from collections.abc import Callable, Mapping
 
-SECRET_ENV = "IMPACT_INGEST_KEY_SECRET"  # noqa: S105 - the name of a setting
+SECRET_ENV = "IMPACT_API_KEY_SECRET"  # noqa: S105 - the name of a setting
 TIMEOUT_ENV = "IMPACT_LAMBDA_KEY_TIMEOUT_MS"
 ENDPOINT_ENV = (
     "AWS_ENDPOINT_URL_SECRETS_MANAGER"  # AWS's own setting for another endpoint (a VPC endpoint, a test double)
