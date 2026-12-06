@@ -52,11 +52,22 @@ def notes(number: str, changelog: str, release: Path, repository: str) -> str:
             "attached below with their bills of materials; publishing a layer version to an AWS region is a step of "
             "its own (`scripts/publish-lambda-layer.sh`) |"
         )
+    if (release / "lambda" / "impact-ai-nodejs-x86_64.zip").is_file():
+        rows.append(
+            "| Node.js layer for AWS Lambda | `impact-ai-nodejs-x86_64.zip` and `impact-ai-nodejs-arm64.zip`, "
+            "attached below with their bills of materials; `scripts/publish-lambda-layer.sh` publishes both layers "
+            "to your AWS regions |"
+        )
+    if (release / "host" / f"impact-ai-host-{number}-x86_64.tar.gz").is_file():
+        rows.append(
+            f"| Host package for Linux virtual machines | `impact-ai-host-{number}-x86_64.tar.gz` and "
+            f"`impact-ai-host-{number}-aarch64.tar.gz`, attached below with their bills of materials |"
+        )
     if (release / "reporter" / "reporter-linux-amd64").is_file():
         rows.append(
             "| Reporter for the AWS key command | `reporter-linux-amd64`, `reporter-linux-arm64`, "
-            "`reporter-darwin-amd64` and `reporter-darwin-arm64`, static binaries attached below and listed in "
-            "`SHA256SUMS`; "
+            "`reporter-darwin-amd64` and `reporter-darwin-arm64`, static binaries attached below with their bills "
+            "of materials and listed in `SHA256SUMS`; "
             "`reporter exchange-aws` runs from the one for your machine |"
         )
     identity = f"https://github.com/{repository}/.github/workflows/release.yml@refs/tags/v{number}"

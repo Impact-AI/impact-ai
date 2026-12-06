@@ -73,7 +73,8 @@ test("the prompt is impact.ai's task and the command's request, and asks for the
     assert.ok(prompt.includes(`\n${line}`), line);
   }
   assert.match(prompt, /Do not commit, push, create a branch or open a pull request/);
-  assert.match(prompt, /Do not read, print, copy or\n {2}change \.env/);
+  assert.match(prompt, /writes IMPACT_API_KEY and IMPACT_ENDPOINT to this folder's \.env once you finish/);
+  assert.match(prompt, /Do not\n {2}read, print, copy or change \.env/);
 });
 
 test("each agent's invocation: non-interactive, narrow, the prompt where the agent reads it", () => {

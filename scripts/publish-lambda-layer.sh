@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 
-# Publish the Python layer for AWS Lambda of a release as layer versions in AWS regions of an account.
+# Publish the Python and Node.js layers for AWS Lambda of a release as layer versions in AWS regions of an account.
 #
 #   scripts/publish-lambda-layer.sh --version 0.4.0 --regions eu-west-1,us-east-1            what it would do, nothing is run
 #   scripts/publish-lambda-layer.sh --version 0.4.0 --regions eu-west-1,us-east-1 --apply    publish with the credentials of the shell
 #   ... --public                                                                              also let every AWS account use the versions
 #
-# A release attaches the layer to its GitHub release, one archive per architecture (impact-ai-python-x86_64.zip and
-# impact-ai-python-arm64.zip) with its bill of materials, listed in SHA256SUMS, which the release workflow signs. This
-# script takes those files (--files <directory>, or it downloads them with the GitHub CLI), checks the signature of
-# SHA256SUMS against the release workflow's identity and the SHA-256 of each archive, and only then publishes a layer
-# version of each architecture in each region with `aws lambda publish-layer-version`: the layers `impact-ai-python-x86_64` and
-# `impact-ai-python-arm64`, for Python 3.11 to 3.14 (what the layer is built and tested for), licensed Apache-2.0.
+# A release attaches the layers to its GitHub release, one archive per language and architecture
+# (impact-ai-python-x86_64.zip, impact-ai-python-arm64.zip, impact-ai-nodejs-x86_64.zip and impact-ai-nodejs-arm64.zip)
+# with its bill of materials, listed in SHA256SUMS, which the release workflow signs. This script takes those files
+# (--files <directory>, or it downloads them with the GitHub CLI), checks the signature of SHA256SUMS against the release
+# workflow's identity and the SHA-256 of each archive, and only then publishes a layer version of each in each region
+# with `aws lambda publish-layer-version`: the layers `impact-ai-python-<arch>`, for Python 3.11 to 3.14, and
+# `impact-ai-nodejs-<arch>`, for Node.js 22 and 24 (what each layer is built and tested for), licensed Apache-2.0.
 #
 # Without --apply nothing is verified against AWS and nothing is created: it prints the commands. With --apply it needs
 # the AWS CLI signed in to the account that is to own the layers (AWS_PROFILE, or the environment's credentials); it prints
@@ -61,7 +62,7 @@ files="${files:-build/lambda-release/$tag}"
 if [ ! -s "$files/SHA256SUMS" ]; then
   mkdir -p "$files"
   gh release download "$tag" --repo "$repository" --dir "$files" \
-    --pattern 'impact-ai-python-*' --pattern SHA256SUMS --pattern SHA256SUMS.sigstore.json
+    --pattern 'impact-ai-python-*' --pattern 'impact-ai-nodejs-*' --pattern SHA256SUMS --pattern SHA256SUMS.sigstore.json
 fi
 [ -s "$files/SHA256SUMS.sigstore.json" ] || die "$files has no SHA256SUMS.sigstore.json: the layer is published only from a signed release"
 
@@ -71,9 +72,13 @@ cosign verify-blob "$files/SHA256SUMS" --bundle "$files/SHA256SUMS.sigstore.json
 (cd "$files" && sha256sum --check --ignore-missing --quiet SHA256SUMS)
 
 archs=(x86_64 arm64)
-for arch in "${archs[@]}"; do
-  [ -s "$files/impact-ai-python-$arch.zip" ] || die "$files has no impact-ai-python-$arch.zip"
-  grep -q " impact-ai-python-$arch.zip\$" "$files/SHA256SUMS" || die "impact-ai-python-$arch.zip is not listed in SHA256SUMS, so it is not part of the signed release"
+languages=(python nodejs)
+for language in "${languages[@]}"; do
+  for arch in "${archs[@]}"; do
+    archive="impact-ai-$language-$arch.zip"
+    [ -s "$files/$archive" ] || die "$files has no $archive"
+    grep -q " $archive\$" "$files/SHA256SUMS" || die "$archive is not listed in SHA256SUMS, so it is not part of the signed release"
+  done
 done
 
 run() {
@@ -96,35 +101,41 @@ results="$files/layer-versions.json"
 echo "[" >"$results.new"
 separator=""
 for region in "${region_list[@]}"; do
-  for arch in "${archs[@]}"; do
-    layer="impact-ai-python-$arch"
-    echo "== $layer in $region"
-    description="impact.ai auto-instrumentation for Python on AWS Lambda $number ($arch)"
-    arn="not published (dry run)"
-    if [ "$apply" = 1 ]; then
-      out="$(aws lambda publish-layer-version --region "$region" --layer-name "$layer" --description "$description" \
-        --license-info Apache-2.0 --zip-file "fileb://$files/$layer.zip" \
-        --compatible-runtimes python3.11 python3.12 python3.13 python3.14 \
-        --compatible-architectures "$arch" --output json)"
-      arn="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["LayerVersionArn"])' <<<"$out")"
-      layer_version="${arn##*:}"
-      echo "   published $arn"
-      if [ "$public" = 1 ]; then
-        aws lambda add-layer-version-permission --region "$region" --layer-name "$layer" --version-number "$layer_version" \
-          --statement-id public --action lambda:GetLayerVersion --principal '*' --output json >/dev/null
-        echo "   public: any AWS account may use it"
+  for language in "${languages[@]}"; do
+    case "$language" in
+      python) runtimes=(python3.11 python3.12 python3.13 python3.14) name=Python ;;
+      nodejs) runtimes=(nodejs22.x nodejs24.x) name=Node.js ;;
+    esac
+    for arch in "${archs[@]}"; do
+      layer="impact-ai-$language-$arch"
+      echo "== $layer in $region"
+      description="impact.ai auto-instrumentation for $name on AWS Lambda $number ($arch)"
+      arn="not published (dry run)"
+      if [ "$apply" = 1 ]; then
+        out="$(aws lambda publish-layer-version --region "$region" --layer-name "$layer" --description "$description" \
+          --license-info Apache-2.0 --zip-file "fileb://$files/$layer.zip" \
+          --compatible-runtimes "${runtimes[@]}" \
+          --compatible-architectures "$arch" --output json)"
+        arn="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["LayerVersionArn"])' <<<"$out")"
+        layer_version="${arn##*:}"
+        echo "   published $arn"
+        if [ "$public" = 1 ]; then
+          aws lambda add-layer-version-permission --region "$region" --layer-name "$layer" --version-number "$layer_version" \
+            --statement-id public --action lambda:GetLayerVersion --principal '*' --output json >/dev/null
+          echo "   public: any AWS account may use it"
+        fi
+      else
+        run aws lambda publish-layer-version --region "$region" --layer-name "$layer" --description "$description" \
+          --license-info Apache-2.0 --zip-file "fileb://$files/$layer.zip" \
+          --compatible-runtimes "${runtimes[@]}" --compatible-architectures "$arch"
+        if [ "$public" = 1 ]; then
+          run aws lambda add-layer-version-permission --region "$region" --layer-name "$layer" --version-number '<the new version>' \
+            --statement-id public --action lambda:GetLayerVersion --principal '*'
+        fi
       fi
-    else
-      run aws lambda publish-layer-version --region "$region" --layer-name "$layer" --description "$description" \
-        --license-info Apache-2.0 --zip-file "fileb://$files/$layer.zip" \
-        --compatible-runtimes python3.11 python3.12 python3.13 python3.14 --compatible-architectures "$arch"
-      if [ "$public" = 1 ]; then
-        run aws lambda add-layer-version-permission --region "$region" --layer-name "$layer" --version-number '<the new version>' \
-          --statement-id public --action lambda:GetLayerVersion --principal '*'
-      fi
-    fi
-    printf '%s  {"region": "%s", "layer": "%s", "version": "%s", "arn": "%s"}\n' "$separator" "$region" "$layer" "$number" "$arn" >>"$results.new"
-    separator=","
+      printf '%s  {"region": "%s", "layer": "%s", "version": "%s", "arn": "%s"}\n' "$separator" "$region" "$layer" "$number" "$arn" >>"$results.new"
+      separator=","
+    done
   done
 done
 echo "]" >>"$results.new"

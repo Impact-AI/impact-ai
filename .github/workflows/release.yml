@@ -134,13 +134,15 @@ jobs:
             build/release/lambda/*.zip
             build/release/lambda/*.spdx.json
             build/release/reporter/reporter-*
+            build/release/host/*.tar.gz
+            build/release/host/*.spdx.json
           if-no-files-found: error
           retention-days: 7
   github-release:
-    # The release's page on GitHub: its notes from CHANGELOG.md and, as its files, the chart package, the bill of
-    # materials of each image and platform, LICENSE and NOTICE, SHA256SUMS of them signed with cosign, and their build
-    # provenance. A job of its own, so that only it may write the repository's contents, and only after everything was
-    # pushed, signed and verified.
+    # The release's page on GitHub: its notes from CHANGELOG.md and, as its files, the chart package, the Lambda layers,
+    # the host packages and the reporter binaries, the bill of materials of each of them and of each image and platform,
+    # LICENSE and NOTICE, SHA256SUMS of them signed with cosign, and their build provenance. A job of its own, so that
+    # only it may write the repository's contents, and only after everything was pushed, signed and verified.
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -178,7 +180,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PROVENANCE_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
       - name: Verify the files of the GitHub release the way the key command does
-        # SHA256SUMS against the workflow's signature, and the reporter binaries `reporter exchange-aws` runs from against it
+        # SHA256SUMS against the workflow's signature, and against it the reporter binaries `reporter exchange-aws` runs
+        # from, the Lambda layers and the host packages
         run: make verify-release
         env:
           VERIFY_RELEASE_FILES: only

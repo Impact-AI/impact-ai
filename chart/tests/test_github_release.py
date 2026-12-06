@@ -9,6 +9,7 @@ write down how they were called; scripts/release_notes.py runs as it is.
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import os
 import shutil
@@ -17,11 +18,13 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ("github-release.sh", "release_notes.py", "lib.sh", "names.sh")
 REPOSITORY = "Impact-AI/impact-ai"
 LAYERS = ("x86_64", "arm64")  # the Lambda layer's architectures, as Lambda names them
+HOSTS = ("x86_64", "aarch64")  # the host package's, as uname -m names them
 REPORTERS = (
     "linux-amd64",
     "linux-arm64",
@@ -87,12 +90,22 @@ def tree(tmp_path: Path) -> Path:
         for arch in ("amd64", "arm64"):
             (release / f"{key}-{arch}.spdx.json").write_text(f'{{"name": "{image} {arch}"}}\n')
     (release / "lambda").mkdir()
-    for arch in LAYERS:
-        (release / "lambda" / f"impact-ai-python-{arch}.zip").write_bytes(b"layer " + arch.encode())
-        (release / "lambda" / f"impact-ai-python-{arch}.spdx.json").write_text(f'{{"name": "layer {arch}"}}\n')
+    for language in ("python", "nodejs"):
+        for arch in LAYERS:
+            (release / "lambda" / f"impact-ai-{language}-{arch}.zip").write_bytes(f"{language} layer {arch}".encode())
+            (release / "lambda" / f"impact-ai-{language}-{arch}.spdx.json").write_text(
+                f'{{"name": "{language} {arch}"}}\n'
+            )
+    (release / "host").mkdir()
+    for number in ("0.3.0", "0.3.0-rc1"):
+        for arch in HOSTS:
+            package = release / "host" / f"impact-ai-host-{number}-{arch}.tar.gz"
+            package.write_bytes(f"host {number} {arch}".encode())
+            package.with_name(package.name + ".spdx.json").write_text(f'{{"name": "host {arch}"}}\n')
     (release / "reporter").mkdir()
     for system in REPORTERS:
         (release / "reporter" / f"reporter-{system}").write_bytes(b"reporter " + system.encode())
+        (release / "reporter" / f"reporter-{system}.spdx.json").write_text(f'{{"name": "reporter {system}"}}\n')
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, body in (("cosign", COSIGN), ("gh", GH)):
@@ -137,8 +150,14 @@ def test_prepare_lists_the_files_of_the_release_with_their_sha256_and_signs_the_
                 for image in ("autoinstrumentation-python", "autoinstrumentation-nodejs", "kubernetes-reporter")
                 for arch in ("amd64", "arm64")
             ),
-            *(f"impact-ai-python-{arch}.{extension}" for arch in LAYERS for extension in ("zip", "spdx.json")),
-            *(f"reporter-{system}" for system in REPORTERS),
+            *(
+                f"impact-ai-{language}-{arch}.{extension}"
+                for language in ("python", "nodejs")
+                for arch in LAYERS
+                for extension in ("zip", "spdx.json")
+            ),
+            *(f"impact-ai-host-0.3.0-{arch}.tar.gz{extension}" for arch in HOSTS for extension in ("", ".spdx.json")),
+            *(f"reporter-{system}{extension}" for system in REPORTERS for extension in ("", ".spdx.json")),
             "LICENSE",
             "NOTICE",
             "SHA256SUMS",
@@ -165,6 +184,14 @@ def test_the_notes_are_the_changelog_section_what_was_published_and_how_to_verif
     assert "release.yml@refs/tags/v0.3.0" in notes and "sha256sum --check --ignore-missing SHA256SUMS" in notes
     assert "Python layer for AWS Lambda" in notes and "impact-ai-python-arm64.zip" in notes
     assert "Reporter for the AWS key command" in notes and "`reporter-darwin-arm64`" in notes
+
+
+def test_the_notes_name_every_route_the_release_attaches(tree):
+    assert run(tree, "prepare", "0.3.0").returncode == 0
+    notes = (tree / "build" / "release" / "NOTES.md").read_text()
+    for name in ("impact-ai-nodejs-x86_64.zip", "impact-ai-host-0.3.0-aarch64.tar.gz", "reporter-linux-amd64"):
+        assert name in notes, name
+    assert "Node.js layer for AWS Lambda" in notes and "Host package for Linux virtual machines" in notes
 
 
 def test_the_notes_list_the_java_and_dotnet_images_when_the_release_pushed_them(tree):
@@ -262,3 +289,21 @@ def test_a_release_without_a_reporter_binary_is_not_prepared(tree):
     result = run(tree, "prepare", "0.3.0")
     assert result.returncode != 0
     assert calls(tree) == [], "nothing is signed for a release that lacks one"
+
+
+def uploaded(path: str, pattern: str) -> bool:
+    """Whether actions/upload-artifact uploads a path for a pattern: in its globs a * never crosses a /."""
+    parts, wanted = path.split("/"), pattern.split("/")
+    return len(parts) == len(wanted) and all(map(fnmatch.fnmatchcase, parts, wanted))
+
+
+def test_the_publish_job_hands_the_github_release_job_every_file_the_release_attaches(tree):
+    # The github-release job has only what the publish job uploads: prepare has to succeed on that alone.
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text())
+    upload = next(step for step in workflow["jobs"]["publish"]["steps"] if "upload-artifact" in step.get("uses", ""))
+    patterns = upload["with"]["path"].split()
+    for path in list((tree / "build" / "release").rglob("*")):
+        if path.is_file() and not any(uploaded(path.relative_to(tree).as_posix(), p) for p in patterns):
+            path.unlink()
+    result = run(tree, "prepare", "v0.3.0")
+    assert result.returncode == 0, result.stderr

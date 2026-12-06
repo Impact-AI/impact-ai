@@ -57,6 +57,11 @@ export function uncommittedFiles(folder, env) {
   return status.stdout.split("\n").filter((line) => line.trim()).length;
 }
 
+/** Whether git tracks the file (it is in the index), whatever .gitignore says. */
+export function gitTracks(folder, env, file) {
+  return git(folder, env, ["ls-files", "--error-unmatch", "--", file]).status === 0;
+}
+
 /** Whether git ignores the file; null when git cannot say. */
 export function gitIgnores(folder, env, file) {
   const check = git(folder, env, ["check-ignore", "--quiet", "--", file]);

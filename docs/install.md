@@ -159,3 +159,24 @@ the kit's own pods only.
 **Behind an image mirror, ask for it.** `cover.enabled: auto` installs the cover pod with an install token only when no
 image mirror (`global.imageRegistry`) is set. The init container a covered pod gets is pulled from the mirror, and the
 covered workloads may not be able to pull from it: set `cover.enabled` to `"true"` once they can.
+
+## A first trace, safely
+
+For a pilot, or a customer's first workload, keep the first trace to one workload and to no content:
+
+1. **A product of its own.** Install for a product made for the pilot, so that nothing mixes with other data. A cluster
+   reports to one product ([one product per cluster](#one-product-per-cluster)).
+2. **Automatic coverage off.** Add `--set-string cover.enabled=false` to the install, so that only the workload you
+   annotate is covered.
+3. **Content off at the source.** In the workload's pod template set
+   `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=NO_CONTENT` (Python and Node.js; `false` for Java and .NET): spans
+   then carry model, tokens and timings, never a prompt or an answer ([what leaves the cluster](what-leaves-the-cluster.md)).
+4. **One workload.** Annotate it with [the per-workload command](how-injection-works.md#the-per-workload-command); it is
+   covered at the rollout the command starts.
+5. **A synthetic request.** Call one route of the workload that makes a model call, with made-up input, and find its trace
+   in the product.
+6. **Check what left.** Compare the trace with [what leaves the cluster](what-leaves-the-cluster.md) before real data
+   flows.
+7. **Roll back.** The same command with the annotation set to `null` takes the workload out at the rollout it starts, and the
+   [uninstall](../chart/impact-ai/README.md#uninstall) removes the kit.
+

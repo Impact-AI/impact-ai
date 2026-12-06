@@ -4,9 +4,18 @@ A service on a Linux virtual machine is covered by the host package: a collector
 packages, and a launcher the service starts through. Put the package in the image or the launch template that makes the
 machines (cloud-init user data, Packer, Ansible or Terraform), so that a replaced machine has it too.
 
-Built for `x86_64` and `aarch64` Linux with systemd and glibc (`scripts/build_host_package.py`):
-`impact-ai-host-<version>-<arch>.tar.gz`, with its SHA-256 and an SBOM. Everything the installer needs is in the archive:
-it takes nothing from the network.
+Each release attaches the package for `x86_64` and `aarch64` Linux with systemd and glibc to its GitHub release:
+`impact-ai-host-<version>-<arch>.tar.gz`, with a bill of materials, listed in the signed `SHA256SUMS`
+(`scripts/build_host_package.py` builds it). Everything the installer needs is in the archive: it takes nothing from the
+network. To fetch it and check it against the release:
+
+```sh
+version=<kit version>   # the release your page pins, for example 0.4.0
+arch=$(uname -m)        # x86_64 or aarch64
+base=https://github.com/Impact-AI/impact-ai/releases/download/v$version
+curl -fsSLO "$base/impact-ai-host-$version-$arch.tar.gz" -O "$base/SHA256SUMS"
+grep " impact-ai-host-$version-$arch.tar.gz\$" SHA256SUMS | sha256sum -c
+```
 
 ## The key
 

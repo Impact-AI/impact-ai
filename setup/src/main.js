@@ -18,6 +18,7 @@ import {
   detectLanguage,
   folderName,
   gitIgnores,
+  gitTracks,
   gitState,
   headMoved,
   uncommittedFiles,
@@ -245,8 +246,16 @@ class Setup {
     this.say.line(`  impact.ai  ${this.options.origin}`);
     this.say.line();
 
-    // Before anything: uncommitted work, a key already in .env, a coding agent. Stopping here changes nothing.
+    // Before anything: a tracked .env, uncommitted work, a key already in .env, a coding agent. Stopping here changes
+    // nothing.
     const repository = gitState(folder, env);
+    this.repository = repository;
+    if (repository && gitTracks(folder, env, ".env")) {
+      await this.fail(
+        "Failed: git tracks this folder's .env, so the ingest key would be committed with it. Stop tracking it " +
+          "(git rm --cached .env), commit that, and run the setup again. Nothing was changed.",
+      );
+    }
     if (repository) {
       const count = uncommittedFiles(folder, env);
       if (count > 0) {
@@ -275,7 +284,7 @@ class Setup {
     this.say.line();
 
     const allowed = await this.signIn({ computer, folder: name, language });
-    await this.signedIn(allowed, repository);
+    await this.signedIn(allowed);
     const reply = await this.instrument(found, Boolean(repository));
     return this.runOnce(reply, name);
   }
@@ -347,8 +356,8 @@ class Setup {
     return this.fail("Failed: not allowed. Nobody allowed the setup within 10 minutes. Nothing was changed.");
   }
 
-  /** Hold the result, say what was allowed, and write the key to .env (and .env to .gitignore). */
-  async signedIn(allowed, repository) {
+  /** Hold the result and say what was allowed. The key reaches .env only once the coding agent has finished. */
+  async signedIn(allowed) {
     for (const secret of [allowed.ingestKey, allowed.setupToken]) this.say.secret(secret);
     if (typeof allowed.setupId === "string" && typeof allowed.setupToken === "string" && allowed.setupToken) {
       this.setup = allowed;
@@ -375,16 +384,27 @@ class Setup {
     this.say.line(`  Key        ${allowed.keyName ?? "-"}`);
     const content = contentLine(allowed.product);
     if (content) this.say.line(`  ${content}`);
+    this.say.line();
+  }
+
+  /**
+   * Write the key to .env (and .env to .gitignore), once the coding agent has finished: while it works, the folder it
+   * can read holds no key of this setup.
+   */
+  async writeKey() {
     try {
+      const repository = this.repository;
       const ignored = ensureIgnored(this.folder, repository ? gitIgnores(this.folder, this.ctx.env, ".env") : null);
-      writeEnv(this.folder, { [KEY]: allowed.ingestKey, [ENDPOINT]: allowed.endpoint });
+      writeEnv(this.folder, { [KEY]: this.setup.ingestKey, [ENDPOINT]: this.setup.endpoint });
       const note = { created: "; created .gitignore with .env", added: "; added .env to .gitignore", ignored: "" }[ignored];
-      this.say.line(`  Wrote ${KEY} and ${ENDPOINT} to .env${note}.`);
+      this.say.line(`Wrote ${KEY} and ${ENDPOINT} to .env${note}.`);
     } catch (error) {
       const why = error.code || error.message;
-      await this.fail(`Failed at Signed in: could not write .env (${why}).`, `could not write .env (${why})`);
+      await this.fail(
+        `Failed at Instrumented: could not write .env (${why}). The working tree stays as the agent left it.`,
+        `could not write .env (${why})`,
+      );
     }
-    this.say.line();
   }
 
   /** Hand the task to the coding agent and read its reply; it must not commit. */
@@ -421,6 +441,7 @@ class Setup {
         `${agent.name} committed: HEAD moved`,
       );
     }
+    await this.writeKey();
     const reply = parseReply(result.stdout);
     if (reply.unsupported.length) {
       const names = reply.unsupported.join(", ");

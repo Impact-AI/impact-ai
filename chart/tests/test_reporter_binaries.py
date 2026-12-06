@@ -7,6 +7,7 @@ machine starts."""
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -34,7 +35,9 @@ def build(out: Path, version: str = "9.9.9", **env: str) -> subprocess.Completed
 def test_a_release_has_a_binary_for_each_system_and_architecture_the_command_names(tmp_path):
     result = build(tmp_path / "all")
     assert result.returncode == 0, result.stderr
-    assert tuple(sorted(p.name for p in (tmp_path / "all").iterdir())) == tuple(sorted(ALL))
+    assert tuple(sorted(p.name for p in (tmp_path / "all").iterdir())) == tuple(
+        sorted([*ALL, *(f"{name}.spdx.json" for name in ALL)])
+    )
     heads = {name: (tmp_path / "all" / name).read_bytes()[:4] for name in ALL}
     assert heads["reporter-linux-amd64"] == heads["reporter-linux-arm64"] == b"\x7fELF"
     assert heads["reporter-darwin-amd64"] == heads["reporter-darwin-arm64"] == b"\xcf\xfa\xed\xfe"  # 64-bit Mach-O
@@ -70,3 +73,20 @@ def test_a_version_that_is_not_one_stops_the_build_before_anything_is_written(tm
     result = build(tmp_path / "out", "latest")
     assert result.returncode != 0 and "is not a version" in result.stderr
     assert not list((tmp_path / "out").glob("reporter-*"))
+
+
+def test_each_binary_has_a_bill_of_materials_of_what_go_linked_into_it(tmp_path):
+    assert build(tmp_path, REPORTER_TARGETS="linux/amd64").returncode == 0
+    binary = tmp_path / "reporter-linux-amd64"
+    document = json.loads((tmp_path / "reporter-linux-amd64.spdx.json").read_text())
+    assert document["spdxVersion"] == "SPDX-2.3" and document["name"] == "reporter-linux-amd64-9.9.9"
+    root, *modules = document["packages"]
+    assert root["name"] == "reporter-linux-amd64" and root["versionInfo"] == "9.9.9"
+    assert root["checksums"] == [
+        {"algorithm": "SHA256", "checksumValue": hashlib.sha256(binary.read_bytes()).hexdigest()}
+    ]
+    purls = [module["externalRefs"][0]["referenceLocator"] for module in modules]
+    assert purls[0].startswith("pkg:golang/stdlib@v1.") and purls[1].endswith("/reporter@9.9.9")
+    assert {r["relatedSpdxElement"] for r in document["relationships"] if r["relationshipType"] == "CONTAINS"} == {
+        module["SPDXID"] for module in modules
+    }

@@ -171,8 +171,8 @@ export function composePrompt(task) {
 From the impact.ai setup command, which started you and reads your reply:
 - Work only in this folder. Do not commit, push, create a branch or open a pull request: leave every change
   uncommitted for the person to review.
-- IMPACT_API_KEY and IMPACT_ENDPOINT are already set in this folder's .env. Do not read, print, copy or
-  change .env; the code reads the two variables from its environment.
+- The setup command writes IMPACT_API_KEY and IMPACT_ENDPOINT to this folder's .env once you finish. Do not
+  read, print, copy or change .env; the code reads the two variables from its environment.
 - You need not run the application: the setup command runs it once after you finish.
 - End your reply with these lines, each on a line of its own, exactly in this form:
 IMPACT-RUN: <one shell command, run from this folder, that runs the application once>

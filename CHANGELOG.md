@@ -8,7 +8,7 @@ the [chart README](chart/impact-ai/README.md#upgrade) shows.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-06
+## [0.4.0] - 2026-12-07
 
 Zero-code tracing for AI applications now reaches beyond Kubernetes, to AWS Lambda, Amazon ECS and Fargate, and Linux
 virtual machines. Model calls arrive with their prompts, tokens and answers, and agent and tool steps with them, with
@@ -35,8 +35,8 @@ and GitHub redirects the old links.
 
 ### Added
 
-- `npx @impactai/setup`: signs in, writes the ingest key to `.env`, has your coding agent add the instrumentation, and
-  checks the first trace; Node.js 22 or later ([setup](https://github.com/Impact-AI/impact-ai/blob/v0.4.0/setup/README.md)).
+- `npx @impactai/setup`: signs in, has your coding agent add the instrumentation, writes the ingest key to `.env` only
+  once the agent has finished, and checks the first trace; it stops if git tracks `.env`. Node.js 22 or later ([setup](https://github.com/Impact-AI/impact-ai/blob/v0.4.0/setup/README.md)).
 - Lambda layers for Python 3.11 to 3.14 and Node.js 22 and 24, on x86_64 and arm64; they read the ingest key from your
   own Secrets Manager secret at cold start ([AWS Lambda](https://github.com/Impact-AI/impact-ai/blob/v0.4.0/docs/aws-lambda.md)).
 - `reporter exchange-aws` makes the ingest key on your machine and keeps it in a secret in your AWS account; impact.ai
@@ -66,12 +66,13 @@ and GitHub redirects the old links.
   ([what leaves the cluster](https://github.com/Impact-AI/impact-ai/blob/v0.4.0/docs/what-leaves-the-cluster.md)).
 - `global.imageRegistry` also moves the images the Operator starts, so one value points every image at your mirror
   ([install options](https://github.com/Impact-AI/impact-ai/blob/v0.4.0/docs/install.md)).
-- Documentation: install options, how injection works, coexistence, what leaves the cluster, failure modes, security
-  model, troubleshooting and compatibility ([docs](https://github.com/Impact-AI/impact-ai/blob/v0.4.0/docs/README.md)).
+- Documentation: install options with a safe first trace, how injection works, coexistence, what leaves the cluster,
+  failure modes, the security model with the cryptography the kit uses, troubleshooting and compatibility ([docs](https://github.com/Impact-AI/impact-ai/blob/v0.4.0/docs/README.md)).
 - The impact.ai release action now lives in this repository, with release tags of its own, `release-action/vX.Y.Z`
   ([release action](https://github.com/Impact-AI/impact-ai/blob/v0.4.0/release-action/README.md)).
-- Every release is signed: the chart, the images with their SBOMs, the Python Lambda layer and the reporter binaries,
-  with `SHA256SUMS` you can verify below. Artifact Hub shows each release's changes and images.
+- Every release is signed: the chart, the images, the Python and Node.js Lambda layers, the Linux VM host packages and
+  the reporter binaries, each image and file with its SPDX bill of materials, and a signed `SHA256SUMS` you can verify
+  below. Artifact Hub shows each release's changes and images.
 - For contributors: the Python and Node.js qualification cells, the overhead budget and the Lambda timings run without
   containers ([CONTRIBUTING.md](https://github.com/Impact-AI/impact-ai/blob/v0.4.0/CONTRIBUTING.md)).
 

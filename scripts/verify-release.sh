@@ -59,16 +59,21 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
 # The files of the GitHub release (VERIFY_RELEASE_FILES=1 adds them, `only` checks nothing else: the release workflow's last
-# step, once the release is published): the signature of SHA256SUMS, and the reporter's static binaries, which
-# `reporter exchange-aws` runs from, against it. These are the checks impact.ai's key command makes.
+# step, once the release is published): the signature of SHA256SUMS, and against it the reporter's static binaries,
+# which `reporter exchange-aws` runs from (the checks impact.ai's key command makes), the Lambda layers and the host
+# packages.
 verify_release_files() {
   local files="$scratch/files" binary
   mkdir "$files"
   echo "== the files of the GitHub release $VERSION"
-  check "download of SHA256SUMS and the reporter binaries" gh release download "$VERSION" --repo "$repository" --dir "$files" \
-    --pattern SHA256SUMS --pattern SHA256SUMS.sigstore.json --pattern 'reporter-*'
+  check "download of SHA256SUMS, the reporter binaries, the layers and the host packages" gh release download "$VERSION" \
+    --repo "$repository" --dir "$files" --pattern SHA256SUMS --pattern SHA256SUMS.sigstore.json --pattern 'reporter-*' \
+    --pattern 'impact-ai-*'
   check "signature of SHA256SUMS" cosign verify-blob "$files/SHA256SUMS" --bundle "$files/SHA256SUMS.sigstore.json" ${who[@]+"${who[@]}"}
-  for binary in reporter-linux-amd64 reporter-linux-arm64 reporter-darwin-amd64 reporter-darwin-arm64; do
+  local number="${VERSION#v}"
+  for binary in reporter-linux-amd64 reporter-linux-arm64 reporter-darwin-amd64 reporter-darwin-arm64 \
+    impact-ai-python-x86_64.zip impact-ai-python-arm64.zip impact-ai-nodejs-x86_64.zip impact-ai-nodejs-arm64.zip \
+    "impact-ai-host-$number-x86_64.tar.gz" "impact-ai-host-$number-aarch64.tar.gz"; do
     [ -f "$files/$binary" ] || { echo "the release has no $binary" >&2; exit 1; }
     check "SHA-256 of $binary" bash -c 'cd "$1" && grep -F "  $2" SHA256SUMS | sha256sum --check --strict' _ "$files" "$binary"
   done

@@ -65,12 +65,16 @@ prepare() {
     done
   done
   local layer
-  for layer in impact-ai-python-x86_64 impact-ai-python-arm64; do
+  for layer in impact-ai-python-x86_64 impact-ai-python-arm64 impact-ai-nodejs-x86_64 impact-ai-nodejs-arm64; do
     cp "$out/lambda/$layer.zip" "$out/lambda/$layer.spdx.json" "$files/"
+  done
+  local package
+  for package in "impact-ai-host-$number-x86_64" "impact-ai-host-$number-aarch64"; do
+    cp "$out/host/$package.tar.gz" "$out/host/$package.tar.gz.spdx.json" "$files/"
   done
   local binary
   for binary in reporter-linux-amd64 reporter-linux-arm64 reporter-darwin-amd64 reporter-darwin-arm64; do
-    cp "$out/reporter/$binary" "$files/"
+    cp "$out/reporter/$binary" "$out/reporter/$binary.spdx.json" "$files/"
   done
   cp LICENSE NOTICE "$files/"
   (cd "$files" && sha256sum -- * >SHA256SUMS)

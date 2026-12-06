@@ -200,8 +200,20 @@ echo "== build the Python layer for AWS Lambda ($number)"
 python3 lambda/build_layer.py --out "$out/lambda" --version "$number"
 python3 scripts/check_internal_details.py --zip "$out/lambda/impact-ai-python-x86_64.zip" --zip "$out/lambda/impact-ai-python-arm64.zip"
 
+echo "== build the Node.js layer for AWS Lambda ($number)"
+python3 lambda/build_nodejs_layer.py --out "$out/lambda" --version "$number"
+python3 scripts/check_internal_details.py --zip "$out/lambda/impact-ai-nodejs-x86_64.zip" --zip "$out/lambda/impact-ai-nodejs-arm64.zip"
+
 echo "== build the reporter as static binaries for the AWS key command ($number)"
 scripts/build-reporter-binaries.sh "$number" "$out/reporter"
+
+# The host package carries the reporter binary this release attaches, and the payloads of the images built above (their
+# packages, from the same lock files); the installer and the collector's files are the source's, checked with --source.
+echo "== build the host package for Linux virtual machines ($number)"
+for arch in amd64 arm64; do
+  python3 scripts/build_host_package.py --out "$out/host" --version "$number" --arch "$arch" \
+    --reporter-binary "$out/reporter/reporter-linux-$arch"
+done
 
 for name in "${images[@]}"; do
   push_image "$name" "$name/Dockerfile" "$name"

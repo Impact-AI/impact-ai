@@ -102,6 +102,7 @@ test("a clean repository is set up and ends checked: key in .env, task to Claude
   assert.match(call.stdin, /Do not commit, push/);
   assert.equal(call.key, null);
   assert.equal(call.endpoint, null);
+  assert.equal(call.dotenv, null, "while the agent works, the folder holds no .env of this setup");
   for (const secret of [INGEST_KEY, SETUP_TOKEN]) assert.ok(!JSON.stringify(call).includes(secret));
   assert.deepEqual(call.argv.slice(0, 5), ["-p", "--permission-mode", "acceptEdits", "--output-format", "text"]);
   assert.ok(call.argv.includes("Bash(pip install *)"));
@@ -323,14 +324,31 @@ test("an agent that commits fails the setup: HEAD moved", async () => {
   ]);
 });
 
-test("an agent that prints .env never puts the key on the terminal", async () => {
+test("an agent that reads .env finds no key of this setup there: it is written once the agent has finished", async () => {
   service = await fakeService();
   const env = baseEnv({ FAKE_AGENT_MODE: "prints-key" });
-  const dir = appFolder(env);
+  const original = "OPENAI_API_KEY=placeholder-value\n";
+  const dir = appFolder(env, { files: { ".env": original, ".gitignore": ".env\n" } });
   const result = await runSetup(["--url", service.origin, "--yes"], { cwd: dir, env });
   assert.equal(result.code, 0, result.output);
-  assert.match(result.stdout, /IMPACT_API_KEY=\[ingest key\]/);
+  const [call] = agentCalls(env);
+  assert.equal(call.dotenv, original, "the agent saw .env as it was, without the setup's key");
+  assert.match(result.stdout, /I read \.env anyway:\n {2}\| OPENAI_API_KEY=placeholder-value\n/);
+  assert.ok(readFileSync(path.join(dir, ".env"), "utf8").includes(`IMPACT_API_KEY=${INGEST_KEY}`), "written after the agent");
   noSecretIn(result.output);
+});
+
+test("a .env that git tracks stops the setup before sign-in: the key would be committed with it", async () => {
+  service = await fakeService();
+  const env = baseEnv();
+  const dir = appFolder(env, { files: { ".env": "OPENAI_API_KEY=placeholder-value\n" } });
+  const result = await runSetup(["--url", service.origin, "--yes"], { cwd: dir, env });
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /^Failed: git tracks this folder's \.env, .*git rm --cached \.env.*Nothing was changed\.$/m);
+  assert.equal(service.state.requests.length, 0, "no sign-in, so no key was made");
+  assert.equal(readFileSync(path.join(dir, ".env"), "utf8"), "OPENAI_API_KEY=placeholder-value\n");
+  assert.ok(!existsSync(path.join(dir, ".gitignore")));
+  assert.deepEqual(agentCalls(env), []);
 });
 
 test("Claude Code comes first when several agents are installed; --agent picks another", async () => {

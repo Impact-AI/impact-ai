@@ -6,26 +6,30 @@ Run it in your application's folder:
 npx @impactai/setup
 ```
 
-It connects the application to [impact.ai](https://impact.ai) in one sitting: you allow it in the browser, it writes one
-ingest key to `.env`, the coding agent already on your computer adds the instrumentation, the application runs once, and
-the command finishes when impact.ai has received its first trace and checked it.
+It connects the application to [impact.ai](https://impact.ai) in one sitting: you allow it in the browser, the coding
+agent already on your computer adds the instrumentation, the command writes one ingest key to `.env`, the application
+runs once, and the command finishes when impact.ai has received its first trace and checked it.
 
 ## What it does
 
-1. **Checks before anything.** In a git repository with uncommitted files it says how many and asks whether to go on.
-   When `.env` already holds `IMPACT_API_KEY` it asks before replacing it. It finds the coding agent. Stopping at
-   any of these ends `Failed: stopped` with nothing changed and no sign-in.
+1. **Checks before anything.** In a git repository that tracks `.env` it stops, since the key would be committed with
+   it: stop tracking it (`git rm --cached .env`) and run the setup again. With uncommitted files it says how many and
+   asks whether to go on. When `.env` already holds `IMPACT_API_KEY` it asks before replacing it. It finds the coding
+   agent. Stopping at any of these changes nothing, with no sign-in.
 2. **Signs in.** It starts a setup with the computer's name, the folder's name and the language its manifests show
    (`pyproject.toml`, `requirements.txt` or `setup.py` for Python, `package.json` for JavaScript), opens the allow page
    in the browser and prints its address too, for a computer without one. An Owner or Admin of the Workspace allows
    it; denied, or nobody allowing within 10 minutes, ends `Failed: not allowed`.
-3. **Writes the key.** `IMPACT_API_KEY` and `IMPACT_ENDPOINT` go to `.env` in the folder (a new `.env` is
-   readable by you only), and `.env` goes to `.gitignore` unless git already ignores it. It prints the Workspace, the
-   Product, the key's name and whether the Product keeps message text.
-4. **Hands one task to the coding agent.** The task comes from impact.ai and holds no key. The agent runs once, in its
+   It prints the Workspace, the Product, the key's name and whether the Product keeps message text, and holds the key
+   in memory.
+3. **Hands one task to the coding agent.** The task comes from impact.ai and holds no key, and neither does the folder
+   while the agent works: the key is written only once the agent has finished. The agent runs once, in its
    non-interactive mode, with the narrowest permissions that let it edit files and install packages in this folder
-   (below). It must not commit: a commit, or a switch of branch, fails the setup. When the agent says it could not
-   cover a library or language, the command changes nothing more and points you to the exporter route.
+   (below). It must not commit: a commit, or a switch of branch, fails the setup.
+4. **Writes the key.** `IMPACT_API_KEY` and `IMPACT_ENDPOINT` go to `.env` in the folder (a new `.env` is readable by
+   you only), and `.env` goes to `.gitignore` unless git already ignores it. When the agent said it could not cover a
+   library or language, the command changes nothing more and points you to the exporter route, with the key in
+   `.env`.
 5. **Runs the application once.** It shows the command the agent found and runs it when you confirm, with the two
    variables from `.env` in its environment.
 6. **Waits for the trace.** It reads the setup's status every 3 seconds and prints the trace when it arrives, then

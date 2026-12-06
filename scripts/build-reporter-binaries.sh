@@ -31,18 +31,24 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 rm -f "$out"/reporter-*
 
+built=()
 for target in ${REPORTER_TARGETS:-linux/amd64 linux/arm64 darwin/amd64 darwin/arm64}; do
   os="${target%/*}"
   arch="${target#*/}"
   (cd reporter && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
     go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$number" -o "$out/reporter-$os-$arch" ./cmd/reporter) ||
     die "the build for $os/$arch failed"
+  built+=("$out/reporter-$os-$arch")
 done
 
+# a bill of materials beside each binary, from the build information Go embeds in it (scripts/go_binary_sbom.py)
+python3 scripts/go_binary_sbom.py --version "$number" "${built[@]}" >/dev/null ||
+  die "the bills of materials could not be written"
 # a file that is not a static executable of the system it names is not released
 if command -v file >/dev/null 2>&1; then
   for binary in "$out"/reporter-linux-*; do
     [ -e "$binary" ] || continue
+    case "$binary" in *.spdx.json) continue ;; esac
     file "$binary" | grep -q 'statically linked' || die "$binary is not statically linked"
   done
 fi

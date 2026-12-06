@@ -13,7 +13,10 @@ by Impact AI, and the change survives every deploy because it is part of the sou
 | Libraries traced | those of the Python qualification | those of the Node.js qualification (OpenAI and Anthropic SDKs, CommonJS and, where the matrix proved it, ES modules) |
 
 Both layers hold the same wrapper, byte for byte, so a function in one language adds the same lines in any tool, and
-the two layers can be attached together.
+the two layers can be attached together. Each release attaches both, for both architectures and with a bill of materials
+each, to its [GitHub release](https://github.com/Impact-AI/impact-ai/releases), listed in the signed `SHA256SUMS`;
+`scripts/publish-lambda-layer.sh` publishes them as layer versions in your account's regions
+([releasing the layer](../lambda/README.md#releasing-the-layer)).
 
 ## What the change adds
 

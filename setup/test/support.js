@@ -163,7 +163,7 @@ export async function fakeService({
 
 const FAKE_AGENT = `#!/usr/bin/env node
 // A fake coding agent: records how it was called, then does what FAKE_AGENT_MODE says.
-const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 const program = path.basename(process.argv[1]);
@@ -177,6 +177,7 @@ if (process.env.FAKE_AGENT_LOG) {
   appendFileSync(process.env.FAKE_AGENT_LOG, JSON.stringify({
     program, argv: process.argv.slice(2), stdin: input, cwd: process.cwd(),
     key: process.env.IMPACT_API_KEY ?? null, endpoint: process.env.IMPACT_ENDPOINT ?? null,
+    dotenv: existsSync(".env") ? readFileSync(".env", "utf8") : null,
   }) + "\\n");
 }
 const mode = process.env.FAKE_AGENT_MODE || "success";
@@ -203,7 +204,7 @@ if (mode === "commit") {
   execFileSync("git", ["add", "instrumentation.txt"]);
   execFileSync("git", ["commit", "-q", "-m", "Add tracing"]);
 }
-if (mode === "prints-key") console.log("I read .env anyway:\\n" + readFileSync(".env", "utf8"));
+if (mode === "prints-key") console.log("I read .env anyway:\\n" + (existsSync(".env") ? readFileSync(".env", "utf8") : "(no .env)"));
 writeFileSync("instrumentation.txt", "added");
 console.log((mode === "norun" ? done.filter((line) => !line.includes("IMPACT-RUN")) : done).join("\\n"));
 `;

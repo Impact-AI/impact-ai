@@ -643,16 +643,23 @@ if tool == "docker" and "--metadata-file" in args:
     with open(path, "w") as out:
         out.write('{"containerimage.digest": "%s"}' % digest(os.path.basename(path)))
 if tool == "gh" and args[:2] == ["release", "download"]:
-    # the files of the GitHub release the key command downloads: the reporters, SHA256SUMS and its signature
+    # the files of the GitHub release: the reporters the key command downloads, the layers, the host packages,
+    # SHA256SUMS and its signature
     target = args[args.index("--dir") + 1]
+    number = args[2].removeprefix("v")
+    names = ["reporter-" + system for system in ("linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64")]
+    names += [
+        "impact-ai-%s-%s.zip" % (language, arch) for language in ("python", "nodejs") for arch in ("x86_64", "arm64")
+    ]
+    names += ["impact-ai-host-%s-%s.tar.gz" % (number, arch) for arch in ("x86_64", "aarch64")]
     sums = []
-    for system in ("linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"):
-        body = b"reporter " + system.encode()
-        if os.environ.get("TAMPER") == system:
+    for name in names:
+        body = b"file " + name.encode()
+        if os.environ.get("TAMPER") in (name, name.removeprefix("reporter-")):
             body += b" tampered"
-        with open(os.path.join(target, "reporter-" + system), "wb") as out:
+        with open(os.path.join(target, name), "wb") as out:
             out.write(body)
-        sums.append(hashlib.sha256(b"reporter " + system.encode()).hexdigest() + "  reporter-" + system)
+        sums.append(hashlib.sha256(b"file " + name.encode()).hexdigest() + "  " + name)
     with open(os.path.join(target, "SHA256SUMS"), "w") as out:
         out.write("\\n".join(sums) + "\\n")
     with open(os.path.join(target, "SHA256SUMS.sigstore.json"), "w") as out:
@@ -687,6 +694,31 @@ if os.environ.get("BREAK_LAYER"):
     sys.exit("the layer cannot be built")
 with open(os.environ["STUB_CALLS"], "a") as log:
     log.write("build_layer.py " + " ".join(sys.argv[1:]) + "\\n")
+"""
+
+
+# The Node.js layer for AWS Lambda (lambda/build_nodejs_layer.py): an archive and a bill of materials per architecture.
+NODEJS_LAYER_STUB = """import os, pathlib, sys
+out = pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
+out.mkdir(parents=True, exist_ok=True)
+for arch in ("x86_64", "arm64"):
+    (out / f"impact-ai-nodejs-{arch}.zip").write_bytes(b"nodejs layer " + arch.encode())
+    (out / f"impact-ai-nodejs-{arch}.spdx.json").write_text("{}")
+with open(os.environ["STUB_CALLS"], "a") as log:
+    log.write("build_nodejs_layer.py " + " ".join(sys.argv[1:]) + "\\n")
+"""
+
+# The host package for Linux virtual machines (scripts/build_host_package.py), one architecture a call.
+HOST_STUB = """import os, pathlib, sys
+argv = sys.argv[1:]
+out = pathlib.Path(argv[argv.index("--out") + 1])
+version, arch = argv[argv.index("--version") + 1], argv[argv.index("--arch") + 1]
+out.mkdir(parents=True, exist_ok=True)
+name = f"impact-ai-host-{version}-{dict(amd64='x86_64', arm64='aarch64')[arch]}.tar.gz"
+(out / name).write_bytes(b"host " + arch.encode())
+(out / (name + ".spdx.json")).write_text("{}")
+with open(os.environ["STUB_CALLS"], "a") as log:
+    log.write("build_host_package.py " + " ".join(argv) + "\\n")
 """
 
 
@@ -727,6 +759,8 @@ def rehearse_release(tmp_path: Path, **env: str) -> tuple[subprocess.CompletedPr
     (copy / "scripts" / "build-reporter-binaries.sh").write_text(REPORTER_STUB)
     (copy / "lambda").mkdir()
     (copy / "lambda" / "build_layer.py").write_text(LAYER_STUB)
+    (copy / "lambda" / "build_nodejs_layer.py").write_text(NODEJS_LAYER_STUB)
+    (copy / "scripts" / "build_host_package.py").write_text(HOST_STUB)
     tools, calls = stub_tools(tmp_path)
     values = copy / "build" / "chart" / CHART.name / "values.yaml"
     result = subprocess.run(  # noqa: S603 - the script under test, in a copy
@@ -814,13 +848,37 @@ def test_the_release_builds_the_lambda_layer_before_it_pushes_anything(tmp_path)
     pushes = [i for i, call in enumerate(calls) if "--push" in call]
     assert len(built) == 1 and built[0] < pushes[0], "built once, and a layer that cannot be built stops the release"
     assert calls[built[0]].endswith("--out build/release/lambda --version 9.9.9")
+    nodejs = [i for i, call in enumerate(calls) if call.startswith("build_nodejs_layer.py ")]
+    assert len(nodejs) == 1 and nodejs[0] < pushes[0], "the Node.js layer too, before anything is pushed"
+    assert calls[nodejs[0]].endswith("--out build/release/lambda --version 9.9.9")
     release = tmp_path / "copy" / "build" / "release" / "lambda"
-    assert sorted(path.name for path in release.iterdir()) == [
-        "impact-ai-python-arm64.spdx.json",
-        "impact-ai-python-arm64.zip",
-        "impact-ai-python-x86_64.spdx.json",
-        "impact-ai-python-x86_64.zip",
+    assert sorted(path.name for path in release.iterdir()) == sorted(
+        f"impact-ai-{language}-{arch}.{extension}"
+        for language in ("python", "nodejs")
+        for arch in ("x86_64", "arm64")
+        for extension in ("zip", "spdx.json")
+    )
+
+
+def test_the_release_builds_the_host_packages_from_its_own_reporter_binaries_before_it_pushes_anything(tmp_path):
+    result, calls, _ = rehearse_release(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    built = [call for call in calls if call.startswith("build_host_package.py ")]
+    first = min(i for i, call in enumerate(calls) if call.startswith("build_host_package.py "))
+    reporters = min(i for i, call in enumerate(calls) if call.startswith("build-reporter-binaries.sh "))
+    pushes = [i for i, call in enumerate(calls) if "--push" in call]
+    assert reporters < first < pushes[0], "after the reporter binaries it carries, before anything is pushed"
+    assert built == [
+        f"build_host_package.py --out build/release/host --version 9.9.9 --arch {arch} "
+        f"--reporter-binary build/release/reporter/reporter-linux-{arch}"
+        for arch in ("amd64", "arm64")
     ]
+    release = tmp_path / "copy" / "build" / "release" / "host"
+    assert sorted(path.name for path in release.iterdir()) == sorted(
+        f"impact-ai-host-9.9.9-{arch}.tar.gz{extension}"
+        for arch in ("x86_64", "aarch64")
+        for extension in ("", ".spdx.json")
+    )
 
 
 def test_the_release_builds_the_reporter_binaries_before_it_pushes_anything(tmp_path):
@@ -904,6 +962,12 @@ def test_verify_release_checks_the_reporter_binaries_against_the_signed_sha256su
     assert any(call.startswith("cosign verify-blob ") and "SHA256SUMS" in call for call in calls)
     for system in ("linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"):
         assert f"ok   SHA-256 of reporter-{system}" in result.stdout
+    for name in (
+        *(f"impact-ai-{language}-{arch}.zip" for language in ("python", "nodejs") for arch in ("x86_64", "arm64")),
+        "impact-ai-host-0.3.0-x86_64.tar.gz",
+        "impact-ai-host-0.3.0-aarch64.tar.gz",
+    ):
+        assert f"ok   SHA-256 of {name}" in result.stdout, name
     (tmp_path / "plain").mkdir()
     plain, calls = verify_release(tmp_path / "plain", values)
     assert plain.returncode == 0 and not [call for call in calls if call.startswith("gh release download")]

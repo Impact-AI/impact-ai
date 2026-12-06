@@ -163,3 +163,17 @@ these findings, which are accepted with their reasons ([`scripts/scan-chart.sh`]
 * KSV-01010 (MEDIUM, sensitive content in a ConfigMap): the gateway configuration sets an `authorization` header whose
   value is `${env:IMPACT_API_KEY}`, a reference to the Secret and not the key.
 * KSV-0011 (LOW, CPU not limited): the kit's pods request CPU and limit memory.
+
+## Cryptography
+
+The kit uses standard protocols and its runtimes' own implementations; it implements no cryptography of its own.
+
+| Where | What it uses |
+|---|---|
+| Export to impact.ai | HTTPS; the chart refuses an `http://` endpoint unless `ingest.allowInsecureHttp`, off by default and meant only for a test against a mock ingest, allows it. The Python package requires TLS 1.2 or newer whatever the system allows; the gateway's collector and the reporter (Go) keep their default minimum, TLS 1.2; the Node.js, Java and .NET runtimes use their own defaults. |
+| The cover webhook | TLS 1.2 or newer toward the API server, with the certificate of a mounted Secret, read again when it changes. |
+| The ingest key | Made in your environment with Go's `crypto/rand` (the install hook, `reporter exchange-aws`); impact.ai receives only its SHA-256. |
+| Where a key is kept | A Kubernetes Secret in the release namespace, a Secrets Manager secret in your AWS account (Lambda, ECS, virtual machines), or `.env` on a developer's computer (`npx @impactai/setup`, which makes a new `.env` readable by its owner only). |
+| Reading a key on AWS | AWS Signature Version 4, with the role's own credentials. |
+| A release | Images and the chart signed with Sigstore (cosign, keyless) by the release workflow's identity, with SPDX bills of materials and build provenance; every file listed with its SHA-256 in `SHA256SUMS`, which is signed the same way. |
+

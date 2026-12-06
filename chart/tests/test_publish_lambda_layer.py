@@ -41,8 +41,9 @@ def tree(tmp_path: Path) -> Path:
         shutil.copy2(ROOT / "scripts" / name, root / "scripts" / name)
     files = root / "release-files"
     files.mkdir()
-    for arch in ARCHS:
-        (files / f"impact-ai-python-{arch}.zip").write_bytes(b"layer " + arch.encode())
+    for language in ("python", "nodejs"):
+        for arch in ARCHS:
+            (files / f"impact-ai-{language}-{arch}.zip").write_bytes(f"{language} layer {arch}".encode())
     sums = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(files.glob("*.zip")))
     (files / "SHA256SUMS").write_text(sums)
     (files / "SHA256SUMS.sigstore.json").write_text("{}")
@@ -78,37 +79,44 @@ def test_without_apply_it_verifies_the_files_and_runs_nothing_in_aws(tree):
     result = run(tree, "--version", "0.4.0", "--regions", "eu-west-1,us-east-1")
     assert result.returncode == 0, result.stderr
     assert [c for c in calls(tree) if c.startswith("aws ")] == []
-    assert result.stdout.count("would run: aws lambda publish-layer-version") == 4  # two regions, two architectures
+    # two regions, two languages, two architectures
+    assert result.stdout.count("would run: aws lambda publish-layer-version") == 8
     assert "dry run: nothing is published" in result.stdout
     identity = f"https://github.com/{REPOSITORY}/.github/workflows/release.yml@refs/tags/v0.4.0"
     assert any(c.startswith("cosign verify-blob ") and f"--certificate-identity {identity}" in c for c in calls(tree))
 
 
-def test_apply_publishes_each_architecture_in_each_region_for_the_pythons_it_is_built_for(tree):
+def test_apply_publishes_each_layer_and_architecture_in_each_region_for_the_runtimes_it_is_built_for(tree):
     result = run(tree, "--version", "v0.4.0", "--regions", "eu-west-1,us-east-1", "--apply")
     assert result.returncode == 0, result.stderr
     published = [c for c in calls(tree) if c.startswith("aws lambda publish-layer-version")]
-    assert len(published) == 4
-    for arch in ARCHS:
-        mine = [
-            c
-            for c in published
-            if f"--layer-name impact-ai-python-{arch}" in c and f"--compatible-architectures {arch}" in c
-        ]
-        assert len(mine) == 2
-        assert all("--compatible-runtimes python3.11 python3.12 python3.13 python3.14" in c for c in mine)
+    assert len(published) == 8
+    runtimes = {
+        "python": "--compatible-runtimes python3.11 python3.12 python3.13 python3.14",
+        "nodejs": "--compatible-runtimes nodejs22.x nodejs24.x",
+    }
+    for language, compatible in runtimes.items():
+        for arch in ARCHS:
+            mine = [
+                c
+                for c in published
+                if f"--layer-name impact-ai-{language}-{arch}" in c and f"--compatible-architectures {arch}" in c
+            ]
+            assert len(mine) == 2, (language, arch)
+            assert all(compatible in c for c in mine)
+            assert all("fileb://" in c and f"impact-ai-{language}-{arch}.zip" in c for c in mine)
     assert all("--license-info Apache-2.0" in c for c in published)
     assert "aws sts get-caller-identity --query Account --output text" in calls(tree)
     assert "publishing to AWS account 111122223333" in result.stdout
     assert not [c for c in calls(tree) if "add-layer-version-permission" in c], "private unless --public"
     versions = json.loads((tree / "release-files" / "layer-versions.json").read_text())
-    assert len(versions) == 4 and versions[0]["arn"].endswith(":7") and versions[0]["version"] == "0.4.0"
+    assert len(versions) == 8 and versions[0]["arn"].endswith(":7") and versions[0]["version"] == "0.4.0"
 
 
 def test_public_adds_the_permission_for_every_account_only_when_asked(tree):
     assert run(tree, "--version", "0.4.0", "--regions", "eu-west-1", "--apply", "--public").returncode == 0
     permissions = [c for c in calls(tree) if "add-layer-version-permission" in c]
-    assert len(permissions) == 2
+    assert len(permissions) == 4  # one region, two languages, two architectures
     assert all(
         "--version-number 7" in c and "--principal *" in c and "--action lambda:GetLayerVersion" in c
         for c in permissions
@@ -121,8 +129,9 @@ def test_a_signature_that_does_not_verify_stops_it_before_aws(tree):
     assert [c for c in calls(tree) if c.startswith("aws ")] == []
 
 
-def test_an_archive_that_is_not_what_was_signed_stops_it(tree):
-    (tree / "release-files" / "impact-ai-python-arm64.zip").write_bytes(b"tampered")
+@pytest.mark.parametrize("archive", ["impact-ai-python-arm64.zip", "impact-ai-nodejs-x86_64.zip"])
+def test_an_archive_that_is_not_what_was_signed_stops_it(tree, archive):
+    (tree / "release-files" / archive).write_bytes(b"tampered")
     result = run(tree, "--version", "0.4.0", "--regions", "eu-west-1", "--apply")
     assert result.returncode != 0
     assert [c for c in calls(tree) if c.startswith("aws ")] == []
