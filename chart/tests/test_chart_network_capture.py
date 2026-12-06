@@ -211,6 +211,14 @@ def test_only_model_providers_are_read(on):
 def test_content_is_a_separate_choice():
     on_with_content = render(*ON, "networkCapture.payloadCapture=true")
     assert "--content" in container(on_with_content, "filter")["args"]
+    # OBI leaves message content out unless its configuration names it (its attributes.select.traces.include)
+    config = yaml.safe_load(find(on_with_content, "ConfigMap", "impact-ai-network-capture")["data"]["obi.yaml"])
+    included = config["attributes"]["select"]["traces"]["include"]
+    capture = (Path(__file__).resolve().parents[2] / "reporter" / "internal" / "capture" / "capture.go").read_text()
+    content_keys = set(re.findall(r'"(gen_ai\.[a-z_.]+)":\s+true', capture.split("var contentKeys")[1].split("}")[0]))
+    assert set(included) == content_keys | {"error.type"}, "OBI's list and the filter's content keys must agree"
+    without = find(render(*ON), "ConfigMap", "impact-ai-network-capture")["data"]["obi.yaml"]
+    assert "attributes" not in yaml.safe_load(without)
     smaller = render(*ON, "networkCapture.bufferBytes=65536")
     assert env(container(smaller, "obi"))["OTEL_EBPF_BPF_BUFFER_SIZE_HTTP"] == "65536"
 

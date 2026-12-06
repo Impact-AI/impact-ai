@@ -31,7 +31,7 @@ set -eu
 RELEASE="${RELEASE:-impact-ai}"
 NAMESPACE="${NAMESPACE:-impact-ai}"
 
-SWITCHED="$(kubectl get pods --all-namespaces --selector impact.ai/copy-switched=true --field-selector 'status.phase!=Succeeded,status.phase!=Failed' -o jsonpath="{range .items[*]}{.metadata.namespace}{' '}{.metadata.name}{'\n'}{end}" 2>/dev/null || true)"
+SWITCHED="$(kubectl get pods --all-namespaces --selector impact.ai/copy-switched=true --field-selector 'status.phase!=Succeeded,status.phase!=Failed' -o jsonpath="{range .items[*]}{.metadata.namespace}{'/'}{.metadata.name}{'\n'}{end}" 2>/dev/null || true)"
 if [ -n "$SWITCHED" ] && [ "${IMPACT_UNINSTALL_FORCE:-}" != "1" ]; then
   echo "These pods still send their traces to the kit's gateway, which the uninstall removes:" >&2
   echo "$SWITCHED" >&2

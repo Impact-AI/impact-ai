@@ -8,19 +8,15 @@ the [chart README](chart/impact-ai/README.md#upgrade) shows.
 
 ## [Unreleased]
 
-### Changed
-
-- The kit's settings take the names the Impact SDK already reads, so an application, its collector and the SDK name a
-  key and an address one way: `IMPACT_API_KEY` for the ingest key and `IMPACT_ENDPOINT` for the ingest address, with
-  `IMPACT_API_KEY_SECRET` for a secret that holds the key and `IMPACT_API_KEY_FILE` for a file that does. The setup
-  command writes them to `.env`, and the collector, the gateway, the Lambda layers, the ECS pattern and the VM package
-  read them. The reporter still reads its earlier names, `IMPACT_INGEST_ENDPOINT`, `IMPACT_INGEST_KEY_FILE` and
-  `IMPACT_KEY_SECRET`, when the new ones are not set, until 1.0.0. The address keeps its meaning everywhere.
-
 ## [0.4.0] - 2026-12-06
 
-The first release after 0.3.0-rc1. The changes prepared as 0.3.0 were never published under that number, so they are
-listed here with what was added to complete the release: nothing is published as 0.3.0.
+Trace the AI calls your workloads already make, without changing their code or images: with the Helm chart on
+Kubernetes, a Lambda layer on AWS Lambda, a sidecar on Amazon ECS and Fargate, and an installer on Linux virtual
+machines, and through network capture for Go and other languages on Kubernetes. Each model call arrives with its model,
+tokens, prompt and answer, and the agent and tool steps of the frameworks the README lists. `npx @impactai/setup`
+connects an application on a developer's computer, and the release action confirms each release to Impact AI.
+
+This is the first release after 0.3.0-rc1: what was prepared as 0.3.0 is in it, and nothing is published as 0.3.0.
 
 ### Added
 
@@ -191,6 +187,12 @@ listed here with what was added to complete the release: nothing is published as
 
 ### Changed
 
+- The kit's settings take the names the Impact SDK already reads, so an application, its collector and the SDK name a
+  key and an address one way: `IMPACT_API_KEY` for the ingest key and `IMPACT_ENDPOINT` for the ingest address, with
+  `IMPACT_API_KEY_SECRET` for a secret that holds the key and `IMPACT_API_KEY_FILE` for a file that does. The setup
+  command writes them to `.env`, and the collector, the gateway, the Lambda layers, the ECS pattern and the VM package
+  read them. The reporter still reads its earlier names, `IMPACT_INGEST_ENDPOINT`, `IMPACT_INGEST_KEY_FILE` and
+  `IMPACT_KEY_SECRET`, when the new ones are not set, until 1.0.0. The address keeps its meaning everywhere.
 - The public repository is `Impact-AI/impact-ai` (it was `Impact-AI/impact-autoinstrumentation`), the one tools
   repository for the kit and the release action. The release workflow's identity, the image labels, the chart's links and
   the commands that verify a release name it; GitHub sends the old name's links and clones to the new one.

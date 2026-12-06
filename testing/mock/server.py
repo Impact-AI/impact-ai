@@ -649,6 +649,7 @@ WORKLOAD_MEMBERS = {
     "namespace", "kind", "name", "pods", "serviceAccount", "annotations", "containers",  # the workload
     "labels", "namespaceLabels", "autoCovered",  # automatic coverage: the impact.ai labels and the marker
     "stall",  # why the pods do not start: names only
+    "copy",  # Copy to impact.ai: the pods that point at the gateway, and why a workload cannot be switched
 }  # fmt: skip
 # The stall (names alone): the reason of the Deployment's ReplicaFailure condition, and the reasons the injected init
 # container waits for. A reason is a plain CamelCase name, so a sentence, a key or a path never fits.

@@ -164,6 +164,18 @@ def steps(mock, calls: list[dict], tool_only: bool = False) -> bool:
         return False
 
 
+def carried_global_libraries(app, image: str, own: str) -> list[str]:
+    """The cells of libraries that make their spans with the global tracer which this workload's image also carries,
+    at a version a cell proves (openai-agents depends on mcp 2): the package registers its stand-in for those too."""
+    carried = []
+    for key, variant in qualify.VARIANTS.items():
+        if variant.global_provider and variant.library != own:
+            version = installed(app, image, variant.library)
+            if version and key == f"{variant.library}-{qualify.series(version)}":
+                carried.append(key)
+    return carried
+
+
 def measure(start_app, mock, python: str, name: str) -> tuple[dict, dict]:
     """One cell: did the workload start and serve, did its model calls arrive, where is the content, and the steps;
     and what the workload says of its process after the calls: the type of its global tracer provider ("unread" when
@@ -195,6 +207,8 @@ def measure(start_app, mock, python: str, name: str) -> tuple[dict, dict]:
                 result["steps"] = steps(mock, calls, variant.steps_of == "tool")
             # What the process's global tracer provider is once its libraries made their calls.
             process = http("GET", f"{app.url}/otel/global-tracer-provider")[1]
+            if process.get("provider") == "GlobalProvider" and not variant.global_provider:
+                process["carries"] = carried_global_libraries(app, image, variant.library)
     except AssertionError:
         pass  # the workload did not start, or the spans did not come: the cell says so
     result["version"] = installed(app, image, variant.library)
@@ -216,6 +230,9 @@ def test_the_cell_is_what_the_qualification_says(start_app, mock, python, name):
         # for such a library the package's stand-in.
         if qualify.VARIANTS[name].global_provider:
             assert process["provider"] == "GlobalProvider", f"the global tracer provider is {process}"
+        elif process["provider"] == "GlobalProvider":
+            # the stand-in, for another library of the image that makes its spans with the global tracer
+            assert process.get("carries"), f"the global tracer provider is {process}, and no library asks for it"
         else:
             assert process["provider"] in (None, "ProxyTracerProvider"), f"the global tracer provider is {process}"
         # Nor does an instrumentation leave a switch in the process's environment that the workload did not set (the

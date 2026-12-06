@@ -80,7 +80,7 @@ test("each agent's invocation: non-interactive, narrow, the prompt where the age
   const claude = invocation({ id: "claude" }, "PROMPT", { inRepository: true });
   assert.equal(claude.input, "PROMPT");
   assert.ok(!claude.args.includes("PROMPT"));
-  assert.ok(!claude.args.some((arg) => /bypass|dangerously|auto$/.test(arg)));
+  assert.ok(!claude.args.some((arg) => /bypass|dangerously/.test(arg) || arg.endsWith("auto")));
   const allowed = claude.args.slice(claude.args.indexOf("--allowedTools") + 1, claude.args.indexOf("--disallowedTools"));
   assert.deepEqual(allowed, INSTALLS.map((command) => `Bash(${command})`));
   assert.deepEqual(claude.args.slice(claude.args.indexOf("--disallowedTools") + 1), [

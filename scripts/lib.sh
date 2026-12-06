@@ -109,6 +109,13 @@ build_images() {
           add_job "fixture-node-$node" $node_apps testing/apps/nodejs "--build-arg NODE=$node" "$IMAGE_PREFIX/fixture-node:$node"
         done
         ;;
+      core-nodejs-22 | core-nodejs-24 | core-nodejs-26)
+        # One Node's share of core-nodejs: the end-to-end job runs the matrix one Node per job (scripts/e2e.sh nodejs N).
+        node="${group#core-nodejs-}"
+        add_job nodejs nodejs/Dockerfile nodejs "--build-arg VERSION=$VERSION --build-context root=." "$IMAGE_PREFIX/nodejs:$TAG"
+        add_job mock testing/mock/Dockerfile testing/mock "" "$IMAGE_PREFIX/mock:$TAG"
+        add_job "fixture-node-$node" $node_apps testing/apps/nodejs "--build-arg NODE=$node" "$IMAGE_PREFIX/fixture-node:$node"
+        ;;
       nodejs-core | nodejs-libraries)
         add_job nodejs nodejs/Dockerfile nodejs "--build-arg VERSION=$VERSION --build-context root=." "$IMAGE_PREFIX/nodejs:$TAG"
         add_job mock testing/mock/Dockerfile testing/mock "" "$IMAGE_PREFIX/mock:$TAG"

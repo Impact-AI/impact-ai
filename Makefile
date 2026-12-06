@@ -35,7 +35,7 @@ UV := uv run --project python --frozen
 
 .PHONY: lambda-layers test-lambda lambda-timings
 .PHONY: free-runner-disk ci-java ci-dotnet ci-nodejs-libraries images-nodejs-core images-nodejs-libraries test-nodejs-core test-nodejs-libraries
-.PHONY: help ci ci-checks ci-python ci-nodejs ci-jobs lint lint-python lint-reporter lint-chart lint-license lint-internal lint-workflows licenses test-python test-reporter test-chart test-nodejs-unit test-release-action test-setup images images-python images-nodejs images-java test-image test-nodejs test-nodejs-matrix test-java test-agents test-python-cells test-python-matrix test-python-newest scan overhead overhead-canary overhead-covering qualify qualify-python e2e e2e-images e2e-kind e2e-python e2e-nodejs release publish-ci release-reviewed check-dco release-files github-release verify-release lock clean test-langsmith test-datadog test-newrelic
+.PHONY: help ci ci-checks ci-python ci-nodejs ci-jobs lint lint-python lint-reporter lint-chart lint-license lint-internal lint-workflows licenses test-python test-reporter test-chart test-nodejs-unit test-release-action test-setup images images-python images-nodejs images-java test-image test-nodejs test-nodejs-matrix test-java test-agents test-python-cells test-python-matrix test-python-newest scan overhead overhead-canary overhead-covering qualify qualify-python e2e e2e-images e2e-kind e2e-python e2e-nodejs e2e-nodejs-22 e2e-nodejs-24 e2e-nodejs-26 release publish-ci release-reviewed check-dco release-files github-release verify-release lock clean test-langsmith test-datadog test-newrelic
 
 help: ## list the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | column -t -s $$'\t'
@@ -234,6 +234,15 @@ e2e-python: ## part of `make e2e`: the tracer, agent framework and AI gateway co
 
 e2e-nodejs: free-runner-disk ## part of `make e2e`: the Node.js qualification matrix, its images built
 	scripts/e2e.sh nodejs
+
+e2e-nodejs-22: free-runner-disk ## part of `make e2e` in CI: the Node.js matrix on Node 22, its images built
+	scripts/e2e.sh nodejs 22
+
+e2e-nodejs-24: free-runner-disk ## part of `make e2e` in CI: the Node.js matrix on Node 24, its images built
+	scripts/e2e.sh nodejs 24
+
+e2e-nodejs-26: free-runner-disk ## part of `make e2e` in CI: the Node.js matrix on Node 26, its images built
+	scripts/e2e.sh nodejs 26
 
 release: ## push images (amd64, arm64; provenance, SBOM) and the chart to the publish root of REGISTRY (PUBLISH_ROOT=<lowercase root> replaces it), sign them (cosign); only in the public repository's release workflow (RELEASE_REHEARSAL=1 elsewhere, against a registry of your own); needs REGISTRY VERSION REGISTRY_USER REGISTRY_TOKEN and the workflow's id-token permission (or COSIGN_KEY)
 	scripts/release.sh

@@ -10,8 +10,15 @@ none of it.
 """
 
 import os
+import tempfile
 
-from crewai import LLM, Agent, Crew, Task
+# CrewAI writes under the user's home when it is imported (its data folder and its token store, in ~/.local); a pod
+# that runs as a user with no home of its own has HOME=/, where it cannot. An image with a home user gives it one, and
+# so does this fixture when the home it has cannot be written: nothing else of CrewAI changes.
+if not os.access(os.path.expanduser("~"), os.W_OK):
+    os.environ["HOME"] = tempfile.mkdtemp(prefix="crewai-home-")
+
+from crewai import LLM, Agent, Crew, Task  # noqa: E402
 from crewai.tools import tool
 from fastapi import FastAPI
 from pydantic import BaseModel

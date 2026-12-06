@@ -74,6 +74,22 @@ data:
         - k8s_namespace: {{ .namespace | quote }}
           k8s_{{ .kind }}_name: {{ .name | quote }}
         {{- end }}
+    {{- if $nc.payloadCapture }}
+    # With payload capture chosen, OBI adds what the calls said, which it leaves out by default; the filter keeps it.
+    # A list here replaces OBI's default trace attributes, so error.type, the one of those the filter keeps, is named too.
+    attributes:
+      select:
+        traces:
+          include:
+            - error.type
+            - gen_ai.input.messages
+            - gen_ai.output.messages
+            - gen_ai.system_instructions
+            - gen_ai.tool.definitions
+            - gen_ai.tool.call.arguments
+            - gen_ai.tool.call.result
+            - gen_ai.metadata
+    {{- end }}
 ---
 apiVersion: apps/v1
 kind: DaemonSet

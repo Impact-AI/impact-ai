@@ -1382,3 +1382,12 @@ def test_the_same_aws_install_sent_again_is_a_replay_of_the_first(mock):
     assert mock.exchange(minted["token"], body).json["replayed"] is False
     assert mock.exchange(minted["token"], body).json["replayed"] is True
     assert len(mock.installs()["keys"]) == 1
+
+
+def test_a_snapshot_with_the_copy_count_is_accepted_as_the_intake_accepts_it(mock):
+    # the reporter adds copy to a workload once the cover pod switched one of its pods (Copy to impact.ai); impact.ai's
+    # intake reads it, so a mock that refused it hid every later snapshot
+    workload = {"namespace": "shop", "kind": "Deployment", "name": "api", "copy": {"podsToGateway": 1}}
+    assert mock.post("/v1/inventory", {**snapshot(), "workloads": [workload]}).status == 202
+    unknown = mock.post("/v1/inventory", {**snapshot(), "workloads": [{**workload, "secret": "x"}]})
+    assert (unknown.status, unknown.json) == (400, {"code": "malformed_request"}), "a member the intake does not know"

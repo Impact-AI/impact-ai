@@ -51,7 +51,9 @@ BENCHMARK_LABEL = "benchmark"
 # one part held every fixture and did not fit), `make ci-java` and `make ci-dotnet`.
 TEST_PARTS = ("checks", "python", "nodejs", "nodejs-libraries", "java", "dotnet")
 # The end-to-end job's container suites, each a job of its own: `make e2e-python`, `make e2e-nodejs`.
-E2E_PARTS = ("python", "nodejs")
+# The Node.js matrix runs one Node per job: built together, its three fixture images took 10 to 11 of the job's 12
+# minutes (6 December 2026).
+E2E_PARTS = ("python", "nodejs-22", "nodejs-24", "nodejs-26")
 
 # The kind suite in shards, each on a cluster of its own: its images loaded from the archives `make e2e-images` leaves
 # (about three minutes with the cluster), then its modules in order. A module that builds on the cluster another left

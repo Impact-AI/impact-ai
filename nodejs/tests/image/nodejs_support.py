@@ -60,7 +60,16 @@ PROMPT, ANSWER = "hi there", "Hello from the stub."
 OPENAI_MODEL, ANTHROPIC_MODEL = "gpt-4o-mini", "claude-stub"
 
 
+# The Node majors this run covers: the end-to-end job runs one per job (MATRIX_NODES, e.g. "24"), so that each builds
+# one fixture image and stays within its time; unset, every Node, as `make e2e` and the other parts run them.
+SELECTED_NODES = os.environ.get("MATRIX_NODES", "").split() or NODES
+
+
 def app_image(node: str) -> str:
+    if node not in SELECTED_NODES:
+        import pytest
+
+        pytest.skip(f"Node {node} runs in the end-to-end job of its own (this one runs {' '.join(SELECTED_NODES)})")
     return f"{APP_PREFIX}:{node}"
 
 

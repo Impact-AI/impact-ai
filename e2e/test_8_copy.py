@@ -26,7 +26,19 @@ import json
 import pytest
 from test_8_auto_cover import FAST_POLL, NAMESPACE, restart, settle, wait_for_list, wait_operator_ready
 
-from kube import CHART, call_app, exists, get, helm, install_with_token, kubectl, rollout, running_pod, wait_until
+from kube import (
+    CHART,
+    INTERVAL,
+    call_app,
+    exists,
+    get,
+    helm,
+    install_with_token,
+    kubectl,
+    rollout,
+    running_pod,
+    wait_until,
+)
 
 GATEWAY = "http://impact-ai-forward.impact-ai.svc"
 ROUTES = "impact-ai-forward-routes"
@@ -55,6 +67,8 @@ def copying(world):
     helm(
         "upgrade", "impact-ai", str(CHART), "--namespace", NAMESPACE, "--reuse-values", "--wait", "--timeout", "5m",
         "--set", "forward.enabled=true", "--set", "forward.copy.enabled=true", "--set", "cover.enabled=true",
+        # the token install keeps the chart's 5-minute report; the checks of what the reporter says need the suite's
+        "--set", f"reporter.interval={INTERVAL}",
     )  # fmt: skip
     wait_operator_ready()
     rollout("deployment/impact-ai-forward", NAMESPACE)
@@ -69,6 +83,25 @@ def copying(world):
 
 def pod_of(name: str) -> dict:
     return running_pod("shop", f"app={name}")
+
+
+def marks(capsys) -> str:
+    """What a failing check shows, written to the job's log at once (a job cut off at its time limit prints no
+    summary): each switched workload's running pod, its impact.ai annotations and labels, and the names of the rest."""
+    out = {}
+    for name in ("own-otel", "legacy-tracer"):
+        meta = pod_of(name)["metadata"]
+        annotations, labels = meta.get("annotations") or {}, meta.get("labels") or {}
+        out[name] = {
+            "pod": meta.get("name"),
+            "impact.ai": {k: v for k, v in {**annotations, **labels}.items() if "impact.ai" in k},
+            "other annotations": sorted(k for k in annotations if "impact.ai" not in k),
+            "other labels": sorted(k for k in labels if "impact.ai" not in k),
+        }
+    text = json.dumps(out, sort_keys=True)
+    with capsys.disabled():
+        print(f"\nCOPY-MARKS {text}", flush=True)
+    return text
 
 
 def test_the_reporter_says_the_kit_copies_and_reports_exporter_settings_by_source(copying):
@@ -151,15 +184,28 @@ def test_the_original_targets_are_in_the_one_secret_and_nowhere_else(copying):
         assert "theirs.impact-mock" not in json.dumps(item)
 
 
-def test_the_reporter_reports_the_pods_that_point_at_the_gateway(copying):
-    def counts():
-        latest = copying.mock.inventories()[-1]
-        return {
-            w["name"]: w.get("copy", {}).get("podsToGateway") for w in latest["workloads"] if w["namespace"] == "shop"
-        }
+def test_the_reporter_reports_the_pods_that_point_at_the_gateway(copying, capsys):
+    def latest() -> dict:
+        # the newest snapshot of the reporter that runs the copy path, as the first check of this module reads it
+        snapshots = [s for s in copying.mock.inventories() if s["reporter"].get("capabilities")]
+        return snapshots[-1] if snapshots else {"workloads": []}
 
-    wait_until(lambda: counts().get("own-otel") == 1 and counts().get("legacy-tracer") == 1, timeout=180,
-               message="podsToGateway of the switched workloads")  # fmt: skip
+    def counts() -> dict:
+        shop = [w for w in latest()["workloads"] if w["namespace"] == "shop"]
+        return {w["name"]: (w.get("copy") or {}).get("podsToGateway") for w in shop}
+
+    def explain() -> str:
+        every = copying.mock.inventories()
+        kinds = ["copy" if s["reporter"].get("capabilities") else "other" for s in every[-4:]]
+        shop = {w["name"]: w.get("copy") for w in latest()["workloads"] if w["namespace"] == "shop"}
+        text = f"{len(every)} snapshots, the last {kinds}; the newest copy snapshot's shop {shop}; pods {marks(capsys)}"
+        with capsys.disabled():
+            print(f"\nCOPY-REPORT {text}", flush=True)
+        return f"podsToGateway of the switched workloads: {text}"
+
+    wait_until(
+        lambda: counts().get("own-otel") == 1 and counts().get("legacy-tracer") == 1, timeout=90, message=explain
+    )
 
 
 def test_the_cover_pods_only_permission_is_the_one_secret(copying):
@@ -171,11 +217,12 @@ def test_the_cover_pods_only_permission_is_the_one_secret(copying):
     assert allowed("get", "pods", "-n", "shop") == "no"
 
 
-def test_the_uninstall_script_names_a_pod_still_switched_and_stops(copying):
+def test_the_uninstall_script_names_a_pod_still_switched_and_stops(copying, capsys):
     from kube import run
 
     result = run(["sh", "scripts/uninstall-cluster-kit.sh"], check=False)
-    assert result.returncode != 0 and "Stop copying" in result.stderr and "shop/" in result.stderr
+    stopped = result.returncode != 0 and "Stop copying" in result.stderr and "shop/" in result.stderr
+    assert stopped, f"exit {result.returncode}; stderr {result.stderr[-600:]!r}; pods {marks(capsys)}"
     assert exists("-n", NAMESPACE, "deployment", "impact-ai-forward"), "nothing was removed"
 
 

@@ -22,9 +22,14 @@ cd "$(dirname "$0")/.."
 source scripts/lib.sh
 
 part="${1:-all}"
+node="${2:-}"  # nodejs only: the one Node major whose share of the matrix this run takes (22, 24 or 26); all if empty
 case "$part" in
   all | images | kind | python | nodejs) ;;
-  *) echo "usage: scripts/e2e.sh [images|kind|python|nodejs]" >&2; exit 2 ;;
+  *) echo "usage: scripts/e2e.sh [images|kind|python|nodejs [22|24|26]]" >&2; exit 2 ;;
+esac
+case "$part:$node" in
+  *: | nodejs:22 | nodejs:24 | nodejs:26) ;;
+  *) echo "usage: scripts/e2e.sh [images|kind|python|nodejs [22|24|26]]" >&2; exit 2 ;;
 esac
 
 CLUSTER="${E2E_CLUSTER:-impact-e2e}"
@@ -142,7 +147,8 @@ case "$part" in
     ;;
   nodejs)
     step "build images"
-    scripts/build-images.sh core-nodejs
+    scripts/build-images.sh "core-nodejs${node:+-$node}"
+    if [ -n "$node" ]; then export MATRIX_NODES="$node"; fi
     run_matrix
     step "done"
     exit 0

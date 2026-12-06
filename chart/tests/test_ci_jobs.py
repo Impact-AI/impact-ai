@@ -57,7 +57,7 @@ def test_a_release_runs_the_suite_on_both_versions_and_leaves_cells_and_overhead
     outputs = outputs_of(tmp_path, [], called)
     assert (outputs["test"], outputs["images"], outputs["cells"], outputs["overhead"]) == ("[]", "true", "", "false")
     assert json.loads(outputs["kind"]) == json.loads(outputs["oldest"]) == ci_jobs.kind_shards()
-    assert json.loads(outputs["containers"]) == ["python", "nodejs"]
+    assert json.loads(outputs["containers"]) == ["python", "nodejs-22", "nodejs-24", "nodejs-26"]
 
 
 @pytest.mark.parametrize(
@@ -313,7 +313,7 @@ def test_the_workflow_reads_matrices_and_flags(tmp_path):
     assert json.loads(outputs["test"]) == ["checks", "python", "nodejs", "nodejs-libraries", "java", "dotnet"]
     assert outputs["images"] == "true"
     assert [shard["shard"] for shard in json.loads(outputs["kind"])] == ["1", "2", "3", "4"]
-    assert json.loads(outputs["containers"]) == ["python", "nodejs"]
+    assert json.loads(outputs["containers"]) == ["python", "nodejs-22", "nodejs-24", "nodejs-26"]
     assert json.loads(outputs["oldest"]) == json.loads(outputs["kind"])
     assert (outputs["cells"], outputs["overhead"]) == ("", "true")
     assert "| overhead | runs | the benchmark label |" in summary.read_text()

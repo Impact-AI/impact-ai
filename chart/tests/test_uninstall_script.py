@@ -124,12 +124,14 @@ def live(field_selector, pod):
 if command == "get" and rest[0] == "pods":
     positional, flags = flags_of(rest)
     assert positional == ["pods"] and flags.pop("--all-namespaces") is True, rest
-    assert flags.pop("--output").startswith("jsonpath="), rest
+    output = flags.pop("--output")
+    assert output.startswith("jsonpath="), rest
+    between = "/" if "{.metadata.namespace}{'/'}{.metadata.name}" in output else " "  # as the script's jsonpath says
     selector, field_selector = flags.pop("--selector"), flags.pop("--field-selector")
     assert not flags, f"unexpected flags {flags}"
     for pod in state["pods"]:
         if selected(selector, pod["labels"]) and live(field_selector, pod):
-            print(pod["namespace"], pod["name"])
+            print(f"{pod['namespace']}{between}{pod['name']}")
 elif command == "get":
     kind = rest[0]
     assert kind in WORKLOADS, f"unexpected kind {kind}"
@@ -471,4 +473,4 @@ def test_pods_still_switched_to_the_gateway_stop_the_uninstall_before_it_removes
         run_script(tmp_path, cluster(), [switched], scoped())
     except AssertionError as err:
         result = str(err)
-    assert result and "shop api-1" in result and "Stop copying" in result
+    assert result and "shop/api-1" in result and "Stop copying" in result
