@@ -6,6 +6,7 @@ release, another namespace) meets the first one's objects, and the guard below s
 {{- define "cluster-kit.clusterRoleName" -}}impact-ai-kit-reporter{{- end -}}
 {{- define "cluster-kit.reporterName" -}}{{ .Release.Name }}-reporter{{- end -}}
 {{- define "cluster-kit.gatewayName" -}}{{ .Release.Name }}-gateway{{- end -}}
+{{- define "cluster-kit.forwardName" -}}{{ .Release.Name }}-forward{{- end -}}
 {{- define "cluster-kit.uninstallName" -}}{{ .Release.Name }}-uninstall{{- end -}}
 {{- define "cluster-kit.coverName" -}}{{ .Release.Name }}-cover{{- end -}}
 {{- define "cluster-kit.exchangeName" -}}{{ .Release.Name }}-exchange{{- end -}}
@@ -75,7 +76,8 @@ the exchange and the cover pod are told, and the reporter refuses an http endpoi
 
 {{/*
 An image reference. repository + tag, or repository@digest, or repository:tag@digest. A registry host is replaced by
-global.imageRegistry when that is set. Also used by the vendored Operator chart.
+global.imageRegistry when that is set. Also used by the vendored Operator chart, for its own image and for every image
+its arguments name (scripts/vendor_operator_chart.py).
 */}}
 {{- define "cluster-kit.imageReference" -}}
 {{- $repository := .repository -}}
@@ -307,6 +309,11 @@ to their pods would wait in ImagePullBackOff at their next rollout. `true` says 
 Whether the reporter adds the cover pod's marker and the impact.ai/* labels to its snapshots. Only when the cover pod is
 installed or an install token was used: a server that does not know those fields never sees them.
 */}}
+{{/* Copy to impact.ai: the gateway runs and the cover pod may switch workloads to it. */}}
+{{- define "cluster-kit.copyEnabled" -}}
+{{- if and .Values.forward.enabled .Values.forward.copy.enabled (include "cluster-kit.coverEnabled" .) -}}true{{- end -}}
+{{- end -}}
+
 {{- define "cluster-kit.coverFields" -}}
 {{- if or (include "cluster-kit.coverEnabled" .) (include "cluster-kit.tokenInstall" .) -}}true{{- end -}}
 {{- end -}}
@@ -375,14 +382,34 @@ defaulting then fills in its upstream Node.js image on the Instrumentation.
 {{- end -}}
 
 {{/*
-The environment of an injected container, for either language: where the gateway is, and nothing else. The Operator adds
-OTEL_TRACES_EXPORTER, OTEL_METRICS_EXPORTER, OTEL_LOGS_EXPORTER, OTEL_EXPORTER_OTLP_PROTOCOL and OTEL_SERVICE_NAME to a
-workload that has not set them; each is defined here as an optional reference to a ConfigMap key that does not exist,
-so Kubernetes leaves the variable out (see instrumentation.yaml).
+Whether the Instrumentation resource gets the kit's Java image (images.java) or .NET image (images.dotnet): the release has
+written one and the Operator is installed. A chart without one leaves the section out, as for Node.js.
+*/}}
+{{- define "cluster-kit.javaEnabled" -}}
+{{- $image := dig "images" "java" (dict) .Values.AsMap -}}
+{{- if and (include "cluster-kit.operatorEnabled" .) (or (get $image "tag") (get $image "digest")) -}}true{{- end -}}
+{{- end -}}
+
+{{- define "cluster-kit.dotnetEnabled" -}}
+{{- $image := dig "images" "dotnet" (dict) .Values.AsMap -}}
+{{- if and (include "cluster-kit.operatorEnabled" .) (or (get $image "tag") (get $image "digest")) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+The environment of an injected container, for every language: where the gateway is, and whether the workload trusts
+the user, session and use case its callers send in baggage (IMPACT_TRUST_CALLER_BAGGAGE, the value of the pod's
+annotation impact.ai/trust-caller-baggage through the downward API; empty, so not trusted, when the pod has none). The
+Operator adds OTEL_TRACES_EXPORTER, OTEL_METRICS_EXPORTER, OTEL_LOGS_EXPORTER, OTEL_EXPORTER_OTLP_PROTOCOL and
+OTEL_SERVICE_NAME to a workload that has not set them; each is defined here as an optional reference to a ConfigMap key
+that does not exist, so Kubernetes leaves the variable out (see instrumentation.yaml).
 */}}
 {{- define "cluster-kit.instrumentationEnv" -}}
 - name: IMPACT_OTLP_ENDPOINT
   value: {{ printf "http://%s.%s.svc:4318" (include "cluster-kit.gatewayName" .) .Release.Namespace | quote }}
+- name: IMPACT_TRUST_CALLER_BAGGAGE
+  valueFrom:
+    fieldRef:
+      fieldPath: "metadata.annotations['impact.ai/trust-caller-baggage']"
 {{- range $name := list "OTEL_TRACES_EXPORTER" "OTEL_METRICS_EXPORTER" "OTEL_LOGS_EXPORTER" "OTEL_EXPORTER_OTLP_PROTOCOL" "OTEL_SERVICE_NAME" }}
 - name: {{ $name }}
   valueFrom:
@@ -391,4 +418,107 @@ so Kubernetes leaves the variable out (see instrumentation.yaml).
       key: unset
       optional: true
 {{- end }}
+{{- end -}}
+
+{{/*
+The environment of an injected .NET container, besides the kit's endpoint: what the kit's startup hook and the upstream agent
+read, and nothing the workload set itself (the Operator adds each of these only where the workload has no value).
+- DOTNET_STARTUP_HOOKS names the kit's hook first: it decides whether the upstream agent starts (it stands down beside another
+  tracer) and wraps the chat clients the application registers; the Operator appends the upstream agent's hook after it.
+- The agent has no GenAI instrumentation of its own, so each qualified library's activity source is named here:
+  Microsoft.Extensions.AI, Semantic Kernel and OpenAI's .NET library (which Azure OpenAI is built on).
+- Content is on unless the workload says otherwise: the Microsoft.Extensions.AI switch, Semantic Kernel's two switches and
+  OpenAI's switch that turns its own telemetry on (it records model, tokens and finish reasons, no content).
+- The scope is that of the Python image: request roots (ASP.NET Core), HTTP calls and AI. The agent's other instrumentations
+  (SQL, Entity Framework, Redis, gRPC, WCF, Quartz and the resource detectors) are off, and so are its metrics and logs: only
+  spans leave the pod, so no application log line does. Health probes make no spans, and a model call is one span (both are
+  the kit's hook).
+OTEL_TRACES_EXPORTER, OTEL_EXPORTER_OTLP_PROTOCOL and OTEL_SERVICE_NAME are left out as for the other languages.
+*/}}
+{{- define "cluster-kit.dotnetEnv" -}}
+- name: IMPACT_OTLP_ENDPOINT
+  value: {{ printf "http://%s.%s.svc:4318" (include "cluster-kit.gatewayName" .) .Release.Namespace | quote }}
+- name: DOTNET_STARTUP_HOOKS
+  value: /otel-auto-instrumentation-dotnet/impact/Impact.StartupHook.dll
+- name: OTEL_DOTNET_AUTO_TRACES_ADDITIONAL_SOURCES
+  value: "Experimental.Microsoft.Extensions.AI,Microsoft.SemanticKernel.Diagnostics,OpenAI.*"
+- name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
+  value: "true"
+- name: SEMANTICKERNEL_EXPERIMENTAL_GENAI_ENABLE_OTEL_DIAGNOSTICS
+  value: "true"
+- name: SEMANTICKERNEL_EXPERIMENTAL_GENAI_ENABLE_OTEL_DIAGNOSTICS_SENSITIVE
+  value: "true"
+- name: OPENAI_EXPERIMENTAL_ENABLE_OPEN_TELEMETRY
+  value: "true"
+- name: OTEL_DOTNET_AUTO_TRACES_INSTRUMENTATION_ENABLED
+  value: "false"
+- name: OTEL_DOTNET_AUTO_TRACES_ASPNETCORE_INSTRUMENTATION_ENABLED
+  value: "true"
+- name: OTEL_DOTNET_AUTO_TRACES_HTTPCLIENT_INSTRUMENTATION_ENABLED
+  value: "true"
+- name: OTEL_DOTNET_AUTO_METRICS_ENABLED
+  value: "false"
+- name: OTEL_DOTNET_AUTO_LOGS_ENABLED
+  value: "false"
+- name: OTEL_METRICS_EXPORTER
+  value: "none"
+- name: OTEL_LOGS_EXPORTER
+  value: "none"
+{{- range $name := list "OTEL_TRACES_EXPORTER" "OTEL_EXPORTER_OTLP_PROTOCOL" "OTEL_SERVICE_NAME" }}
+- name: {{ $name }}
+  valueFrom:
+    configMapKeyRef:
+      name: impact-ai-unset
+      key: unset
+      optional: true
+{{- end }}
+{{- end -}}
+
+{{/*
+Network capture (docs/network-capture.md): off in every install, and on only when the customer names the workloads. The
+workloads are checked as they are used, so that a typo is an error at render time and never a DaemonSet that captures
+nothing, or too much.
+*/}}
+{{- define "cluster-kit.networkCaptureName" -}}{{ .Release.Name }}-network-capture{{- end -}}
+{{- define "cluster-kit.networkCaptureEnabled" -}}
+{{- if (.Values.networkCapture | default dict).enabled -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+The chosen workloads, as a list of {namespace, name, kind}. Each is a namespace and the name of the controller of its
+pods; the kind is the controller's (Deployment by default). A Kubernetes name has no glob character, so that a chosen
+workload can never select more than itself.
+*/}}
+{{- define "cluster-kit.networkCaptureWorkloads" -}}
+{{- $nc := .Values.networkCapture -}}
+{{- if not $nc.workloads -}}
+{{- fail "networkCapture.workloads is empty: name the workloads to capture (namespace and name of the Deployment, StatefulSet, DaemonSet, CronJob or Job). Network capture of every workload is not offered" -}}
+{{- end -}}
+{{- $kinds := dict "Deployment" "deployment" "StatefulSet" "statefulset" "DaemonSet" "daemonset" "CronJob" "cronjob" "Job" "job" -}}
+{{- $out := list -}}
+{{- range $i, $w := $nc.workloads -}}
+{{- $ns := toString ($w.namespace | default "") -}}
+{{- $name := toString ($w.name | default "") -}}
+{{- $kind := toString ($w.kind | default "Deployment") -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $ns) -}}
+{{- fail (printf "networkCapture.workloads[%d].namespace %q is not a namespace name" $i $ns) -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $name) -}}
+{{- fail (printf "networkCapture.workloads[%d].name %q is not a workload name (no wildcard: name each workload)" $i $name) -}}
+{{- end -}}
+{{- if not (hasKey $kinds $kind) -}}
+{{- fail (printf "networkCapture.workloads[%d].kind %q is not one of Deployment, StatefulSet, DaemonSet, CronJob, Job" $i $kind) -}}
+{{- end -}}
+{{- $out = append $out (dict "namespace" $ns "name" $name "kind" (get $kinds $kind)) -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
+
+{{/* The chosen workloads as the filter's flag takes them: namespace/name, separated by commas. */}}
+{{- define "cluster-kit.networkCaptureWorkloadList" -}}
+{{- $items := list -}}
+{{- range include "cluster-kit.networkCaptureWorkloads" . | fromJsonArray -}}
+{{- $items = append $items (printf "%s/%s" .namespace .name) -}}
+{{- end -}}
+{{- join "," $items -}}
 {{- end -}}

@@ -1,3 +1,10 @@
 # Vulnerabilities trivy is told to accept (scripts/scan-images.sh, make release). Only fixable CRITICAL and HIGH ones fail
 # a build to begin with, so an entry here is a finding that cannot be fixed yet. One per line: the ID, and above it why,
 # who decided and until when. Expired entries are removed in the next release.
+
+# CVE-2025-68665 (@langchain/core, serialization injection; fixed in 1.1.8 and 0.3.80): a false positive on the stand-in
+# nodejs/shims/langchain-core, which trivy reads as @langchain/core 0.0.0-impact-shim from its package.json. It holds a few
+# lines (tracers/base.js, a BaseTracer to extend) and none of the library's serialization code, is private, and is not on
+# the application's module path, so the application's own @langchain/core is the one it runs. Proposed by the PR author;
+# the code owner confirms it by approving the PR. Until the stand-in carries a version outside the advisory's range.
+CVE-2025-68665

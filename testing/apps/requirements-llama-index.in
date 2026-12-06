@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The LlamaIndex workload (app_llama_index.py) on llama-index-core 0.14, the series opentelemetry-instrumentation-genai-llama-index
+# supports from 0.14.19 (<1; a 0.x library is ranged by minor): FastAPI under uvicorn, LlamaIndex's core with its OpenAI
+# model integration and the OpenAI SDK under it. No other agent framework, so that a change to this library's pins touches
+# no other library's cells.
+fastapi==0.162.0  # as in requirements.txt
+uvicorn==0.54.0
+openai==3.42.1  # as in requirements.txt: the same OpenAI SDK under every fixture
+llama-index-core==0.14.26
+llama-index-llms-openai==0.9.0

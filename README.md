@@ -1,90 +1,215 @@
-# impact.ai instrumentation
+# Impact AI tools
 
-What customers install so that impact.ai receives their AI applications' traces without code changes.
+[![ci](https://github.com/Impact-AI/impact-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Impact-AI/impact-ai/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Impact-AI/impact-ai/badge)](https://scorecard.dev/viewer/?uri=github.com/Impact-AI/impact-ai)
+[![release](https://img.shields.io/github/v/release/Impact-AI/impact-ai)](https://github.com/Impact-AI/impact-ai/releases)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-- **Cluster kit** (Kubernetes): a Helm chart with the OpenTelemetry Operator, impact.ai's Python and Node.js
-  instrumentation images, a gateway collector that adds placement, and a names-only reporter that lists the cluster's
-  workloads. It covers Python 3.11 to 3.14 and Node.js 22.15 or later; an older Node starts the application as without
-  the kit, and the setup report says why. Tested on Node.js 22, 24 and 26, CommonJS and ES modules.
-- Later: Lambda layers, container init images and a launcher for virtual machines, sharing the same instrumentation
-  packages.
+Everything you install to get your AI applications' traces into Impact AI, without cloning anything:
 
-Customers get the install command from **Cover your AI** in impact.ai; they never edit this repository. The chart's
-[README](chart/impact-ai/README.md) is the reference for whoever reviews or runs the kit: what it installs and
-requests, what it may do in the cluster, what leaves the cluster, what the cluster must allow, which platforms it is
-tested on, how to verify a release, upgrade and uninstall.
+| Tool | What it does | You install it as |
+|---|---|---|
+| **Zero-code kit** | Instruments the AI calls of your workloads at process start: no code change, no new image | a Helm chart (Kubernetes), a Lambda layer, a sidecar (ECS and Fargate) or an installer (virtual machines) |
+| **Release action** | Releases an agent or an application from GitHub Actions and confirms each release to Impact AI | `uses: Impact-AI/impact-ai/release-action@<commit>` in your workflow ([release-action/](release-action/README.md)) |
+| **Impact SDK** | Traces in your code: your own steps and context, beside the libraries it instruments | `pip install impact` (Python 3.11+) or `npm install impact-ai` (Node.js 22.15+) |
 
-## Layout
+The starter you clone, **Agent on Azure**, is a repository of its own: [Impact-AI/foundry-agents](https://github.com/Impact-AI/foundry-agents).
 
-| Path | Holds |
-|---|---|
-| `python/` | The Python image in the OpenTelemetry Operator's auto-instrumentation layout, its tests, the AI gateway tests (`tests/image/test_gateways.py`) and the overhead measurements (`tests/overhead/`) |
-| `nodejs/` | The Node.js image in the same layout: a preload (`src/`), a payload tree pinned by lock file (`trees/`), the build that assembles and licenses it (`tools/`), the qualification of what it traces (`qualification.json`), and its tests |
-| `reporter/` | The in-cluster reporter (Go) that sends the names-only inventory to `POST /v1/inventory` |
-| `chart/impact-ai/` | The Helm chart (`chart/tests/`: its render checks) |
-| `e2e/` | End-to-end tests on a kind cluster |
-| `testing/` | Mock ingest and model providers, and the Python and Node.js fixture workloads the container and end-to-end tests use |
-| `Makefile`, `scripts/`, `mise.toml` | Everything CI and releases run; tool versions |
+**Prompts and answers are captured by default.** A covered workload's model-call spans carry the prompt, the answer, and
+the arguments and results of tool calls. Set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=NO_CONTENT` on a
+workload to send none of it ([your data](#your-data)).
 
-## Build, test, release
+## Choose your route
 
-- `make ci`: lint (style, license headers, nothing internal in the source or the rendered chart), unit tests (the
-  Node.js package's run in a container, `make test-nodejs-unit`), chart checks, image builds, the trivy scan of the
-  three released images, the container tests that reproduce the Operator's injection (Python 3.11 to 3.14 under uvicorn
-  and gunicorn, a Starlette and Bedrock Nova workload; Node.js 22, 24 and 26, `make test-nodejs`: layout, a
-  preload that never throws on Node 16 to 26, one span with content per model call, stand-down beside another tracer,
-  ingest down, ES modules where the qualification proves them), and an overhead canary (`make overhead-canary`).
-  `make e2e`: the kind end-to-end suite, then the container tests that need the largest fixtures, those of the tracers, of the
-  agent frameworks (OpenAI Agents SDK, LangChain, LangGraph; `make test-agents` alone, on the Pythons of
-  `AGENTS_PYTHONS`, default "3.12 3.13 3.14"), the Node.js qualification matrix (`make test-nodejs-matrix`: Node 22,
-  24 and 26 as CommonJS and as ES modules against OpenAI's SDK 4 to 7 and Anthropic's from 0.134) and the AI gateways (a
-  LiteLLM proxy and a Portkey gateway, by digest, against the mock). The jobs and their time limits are in
-  `.github/workflows/ci.yml`. All need a container engine (`CONTAINER=docker`, or `podman`), and the tools of `mise.toml` (`mise install`, trivy
-  included).
-- `make overhead`: what an injected workload costs more than the same workload without injection, for every runtime and
-  server the images claim (Python 3.11 to 3.14 under uvicorn and gunicorn, Node.js 22, 24 and 26 under Express): three
-  paired rounds each, the median of the differences held to +1.5 ms of CPU per model call, +40 MiB and +2 s to start, a
-  failing workload measured once more. A Node.js workload's memory is read after both sides have collected all their
-  garbage, because before a collection the reading says how far V8's heap has grown and not what the instrumentation
-  holds: V8's young generation grows by doubling and does not shrink on its own, and two identical plain processes
-  differ by -22 to +23 MiB (with ten times the calls the two readings are within 3 MiB). The raw reading is kept in the
-  record (`memory_unsettled_mib`) beside the one judged, and the budget is unchanged at +40 MiB: five runs in a row put
-  the median difference at 5.5 to 7.4 MiB on Node.js 22, 6.4 to 9.9 on 24 and 6.3 to 10.8 on 26. It needs the machine to
-  itself. `make release` runs it before anything is pushed and publishes the numbers in the chart (`OVERHEAD.md` and the
-  `impact.ai/overhead` annotation of `Chart.yaml`).
-- `make qualify` runs the Node.js matrix again and rewrites `nodejs/qualification.json`: the preload traces an ES module
-  application only where that file proves it, and `make test-nodejs-matrix` fails when a cell no longer says what it
-  did. A workload can override the file with `IMPACT_NODEJS_ESM=on` (try an ES module anyway) or `off`.
-- `make e2e` on a workstation: kind runs a whole cluster inside the user's own process limits, and the Linux default of
-  128 inotify instances per user (`fs.inotify.max_user_instances`) is easily used up by a desktop plus a cluster; the
-  Operator then crash-loops with "couldn't initialize inotify: too many open files". `scripts/e2e.sh` raises the limit
-  with `sudo -n` when it may (CI can); elsewhere run `sudo sysctl -w fs.inotify.max_user_instances=1024` once.
-- Releases: push a tag `vX.Y.Z`; the release workflow runs `make release`, which publishes multi-architecture images
-  (`autoinstrumentation-python`, `autoinstrumentation-nodejs`, `kubernetes-reporter`) with provenance and SBOM to
-  `ghcr.io/impact-ai/<image>` and the chart to `oci://ghcr.io/impact-ai/charts/impact-ai`, with image digests written into
-  the chart. They go to the root of the organisation: the registry host and the lowercased owner of the repository the
-  release runs in (`PUBLISH_ROOT` replaces it; `scripts/names.sh`). Before anything is pushed, every image is built for
-  both platforms and scanned: a fixable CRITICAL or HIGH vulnerability (trivy), or an internal detail in its files,
-  stops the release. After the push the chart and the three images are
-  signed by digest with cosign (keyless: the workflow's own identity, no key to keep), each image gets a signed SPDX bill
-  of materials, and GitHub records the build provenance of all four. `make verify-release VERSION=vX.Y.Z` checks a
-  published release the way a customer does; the commands are in the chart README under "Verify what you install". A
-  release also stops while [SECURITY.md](SECURITY.md) holds a placeholder.
+**Start with the zero-code kit.** Use the SDK in a workload where you want more than the libraries show: there it takes
+the kit's place, because the kit stands down in any process that already has a tracer, the SDK included
+([coexistence](docs/coexistence.md)). If a workload already has a tracer, or your cloud already keeps its traces, keep
+it: Impact AI reads from it instead. The routes combine across your workloads, and nothing is traced twice.
 
-## Bugs, security and contributions
+| | Zero-code kit | Impact SDK | Your cloud's monitoring | The tool you already run |
+|---|---|---|---|---|
+| **How it works** | Loads OpenTelemetry instrumentation into the process when it starts | A package you import, with one setup call | Impact AI reads what your cloud keeps, through a read-only connection with no key | Your tracer stays; Impact AI gets a copy of its AI spans, or imports them |
+| **Code change** | None | A few lines | None | None |
+| **What arrives** | Each model call with its model, tokens, prompt and answer; agent and tool steps of the frameworks listed below | Each model call and agent and tool step of the libraries it covers, which differ from the kit's ([AI libraries](#ai-libraries)), plus spans of your own functions and the attributes you set | Azure: Application Insights traces. AWS: X-Ray and Application Signals spans (no content). Google Cloud: models, callers and call volume, no spans | What the tool's data holds, from model and tokens up to full content ([fidelity](#already-running-another-tool)) |
+| **Where** | Kubernetes, AWS Lambda, Amazon ECS and Fargate, Linux virtual machines; Go and other languages on Kubernetes through network capture | Anywhere your Python or Node.js code runs | Azure, AWS, Google Cloud | Wherever the tool runs |
+| **Use it when** | You want coverage now, across every AI workload, without touching code | You need your own steps traced, run where the kit doesn't, or use a library only the SDK covers | Your app already reports to your cloud and you want no new agent | You keep Datadog, New Relic, Dynatrace, LangSmith or another OpenTelemetry tool |
 
-* A bug, or something wrong in the documentation: open an issue in this repository. Say the chart or image version
-  (`helm list -n impact-ai`) and what you saw; for a problem in a cluster, add the output of
-  `kubectl -n impact-ai get pods` and `kubectl -n impact-ai logs deploy/impact-ai-reporter --tail=50`.
-* A security problem: do not open an issue; use the private channel in [SECURITY.md](SECURITY.md).
-* Which versions of Python, Node.js and Kubernetes the kit supports, and how it stays current: [SUPPORT.md](SUPPORT.md).
-* A contribution from outside impact.ai needs a contributor agreement with impact.ai. Open an issue before you start,
-  and we tell you how to sign it.
+Every route needs an Impact AI product. Impact AI then shows the exact command or snippet with your values filled in.
+The kit takes a one-time install token and makes its own key; the SDK takes your product's ingest key, kept in your
+application's secret store; cloud connections and imports take no Impact AI key at all.
+
+## Install
+
+**Kubernetes.** One release per cluster:
+
+```sh
+helm upgrade --install impact-ai oci://ghcr.io/impact-ai/charts/impact-ai --version <version> \
+  --namespace impact-ai --create-namespace --wait \
+  --set-string product.id=<product> \
+  --set-string ingest.endpoint=<ingest origin, no path> \
+  --set-string cluster.name=<name> \
+  --set-string install.token=<one-time install token>
+```
+
+The token is valid for 15 minutes and for one use; the cluster trades it for its own ingest key. Without a token (GitOps,
+a key you manage): [install options](docs/install.md). What the chart installs, and what it costs: [chart
+README](chart/impact-ai/README.md#what-it-installs).
+
+**AWS Lambda.** Add the layer for your runtime and set `AWS_LAMBDA_EXEC_WRAPPER=/opt/impact-ai-instrument`:
+[AWS Lambda](docs/aws-lambda.md).
+
+**Amazon ECS and Fargate.** A collector sidecar and the language agent, added to your task definition:
+[Amazon ECS and Fargate](docs/aws-ecs.md).
+
+**Linux virtual machines.** An installer that runs the collector as a service and starts your service through the
+kit's launcher: [virtual machines](docs/virtual-machines.md).
+
+**Azure Container Apps, App Service and Functions.** Where Application Insights already holds your traces, connect Azure;
+elsewhere use the kit's images: [Azure](docs/azure.md).
+
+**The SDK.** Set `IMPACT_ENDPOINT` (your product's OTLP traces URL) and `IMPACT_API_KEY` (its ingest key), then
+initialize before you construct your model clients:
+
+```python
+import impact
+impact.init()
+```
+
+```js
+import * as impact from 'impact-ai';
+await impact.init();
+```
+
+Every option: [PyPI](https://pypi.org/project/impact/), [npm](https://www.npmjs.com/package/impact-ai).
+
+**The release action.** [release-action/README.md](release-action/README.md).
+
+## Coverage
+
+What each route traces, by language, library and runtime. The kit traces a library version only where a test in this
+repository proves it; any other version runs exactly as it would without the kit, and Impact AI's setup report says
+which library went untraced and why ([compatibility](docs/compatibility.md)).
+
+### Languages
+
+| | Python | Node.js | Java | .NET | Go and other languages |
+|---|---|---|---|---|---|
+| Kit on Kubernetes | 3.11 to 3.14 | 22.15+, 24, 26 | 17, 21, 25 | 10 | network capture |
+| Kit on AWS Lambda | 3.11 to 3.14 | 22, 24 | | | |
+| Kit on Amazon ECS, AWS Fargate and Linux virtual machines | 3.11 to 3.14 | 22.15+, 24, 26 | | | |
+| Impact SDK | 3.11+ | 22.15+ | | | |
+
+Network capture sees a call's model and tokens on the wire (and its content, if you allow it), never the agent's steps.
+It runs on Linux nodes with kernel 5.8 or later and needs privileges you turn on per workload
+([network capture](docs/network-capture.md)).
+
+### AI libraries
+
+✓ traced. Numbers are the version ranges the cells prove; [compatibility](docs/compatibility.md) has every cell.
+
+| Library | Kit, Python | Kit, Node.js | Kit, Java and .NET | SDK, Python | SDK, Node.js |
+|---|---|---|---|---|---|
+| OpenAI | ✓ 1 to 3 | ✓ 4 to 7 | ✓ OpenAI Java 1 and 4; OpenAI .NET 2 | ✓ | ✓ |
+| OpenAI Agents | ✓ 0.3 to 0.24 | ✓ 0.4.12+ | | ✓ | ✓ |
+| Anthropic | ✓ 0.51 to 2 | ✓ 0.134, 1 | | ✓ | ✓ |
+| Amazon Bedrock | ✓ | ✓ Runtime and Agent Runtime, 3.704+ | ✓ Java Bedrock Runtime | ✓ | ✓ |
+| Google Gen AI (Gemini, Vertex AI) | ✓ 1 to 2 | ✓ 1 to 3 | | ✓ | ✓ |
+| Google ADK | ✓ 1.16 to 2 | ✓ 1 to 2 | | ✓ | ✓ |
+| Azure OpenAI | ✓ through OpenAI | | ✓ .NET (Azure.AI.OpenAI 2) | ✓ through OpenAI | ✓ through OpenAI |
+| Azure AI Foundry (`azure-ai-inference`, `-agents`, `-projects`) | ✓ 1, 1, 2 | | | | |
+| LangChain, LangGraph | ✓ 0.3 to 1 | ✓ 1 | | ✓ | ✓ |
+| LlamaIndex | ✓ 0.14 | | | ✓ | |
+| Vercel AI SDK | | ✓ 7 | | | ✓ |
+| Mastra | | ✓ with its observability on | | | ✓ |
+| MCP clients and servers | ✓ 2 | ✓ 1 | | ✓ | ✓ |
+| Microsoft Agent Framework | ✓ 1.26+ | | model calls only, .NET | ✓ | |
+| Semantic Kernel | ✓ 1.47+ | | ✓ .NET 1.82 | | |
+| Microsoft.Extensions.AI | | | ✓ .NET | | |
+| Pydantic AI | ✓ 2 | | | ✓ | |
+| Agno | ✓ 2 to 3 | | | ✓ | |
+| CrewAI | ✓ 1.15.21+ (Python 3.11 to 3.13) | | | | |
+| AutoGen | ✓ 0.6.2 to 0.7 | | | | |
+| Mistral | | ✓ 1 to 3 | | | |
+
+Not traced yet, and named as such by the setup report: OpenAI's Realtime API, MCP's Python SDK 1, Pydantic AI 1, Spring
+AI and LangChain4j. The Impact SDK covers OpenAI's Realtime API in Python and Node.js.
+
+### Runtimes
+
+| Where your AI runs | Zero-code | In code |
+|---|---|---|
+| Kubernetes (EKS, AKS, GKE, any 1.27+) | The chart | SDK |
+| AWS Lambda | The layer for Python or Node.js | SDK |
+| Amazon ECS, AWS Fargate | A collector sidecar and the Python or Node.js package, added to your task definition | SDK |
+| Linux virtual machines | The host package: a collector service and a launcher for Python and Node.js services | SDK |
+| Azure Container Apps, App Service, Functions | Your Application Insights, read through the Azure connection; or the kit's images ([Azure](docs/azure.md)) | SDK |
+| Google Cloud Run, anywhere else | | SDK |
+
+## Already running another tool
+
+Keep it. Impact AI gets the same workload's AI spans without changing what your tool receives, and Cover your AI shows
+each workload's tool, the route and the fidelity it reaches.
+
+| You run | How Impact AI gets the AI spans | What you change |
+|---|---|---|
+| An OpenTelemetry tool: Traceloop (OpenLLMetry), Arize Phoenix, Honeycomb, Elastic EDOT, Grafana Alloy, Splunk, or your own OTLP exporter | The kit's gateway forwards to your tool first and copies after | Turn on **Copy to Impact AI** for the workload; its exporter address moves to the gateway at its next rollout |
+| Datadog | A relay in front of your Datadog Agent passes every request on unchanged and decodes a copy; or an import of LLM Observability spans | Copy to Impact AI; or a read-only Datadog token for the import |
+| New Relic | Copy at the exporter for New Relic's OTLP users; an import through NerdGraph for its APM agents | Copy to Impact AI; or a read-only user key |
+| Dynatrace | Copy at the exporter for OpenTelemetry; network capture or an import of spans for OneAgent | Copy to Impact AI; or a read-only token |
+| LangSmith | Runs alongside in its default mode; copy at the exporter in its OpenTelemetry mode; or an import | Nothing; or Copy to Impact AI; or a read-only key |
+| AWS Application Signals, X-Ray, AgentCore | Read from your AWS account through the read-only connection | Connect your AWS account |
+| Azure Application Insights | Read from your Azure subscription through the read-only connection | Connect Azure |
+
+Fidelity is one of four, shown per workload: **Full** (model, tokens, content, agent and tool steps), **No content**,
+**Calls only** (model and tokens), **Cloud only** (callers and volume). Your tool's data decides the ceiling: Datadog
+APM traces alone reach Calls only, and with LLM Observability on, Full.
+
+## Your data
+
+* **Content is captured by default** on a covered workload: prompts, answers, and tool arguments and results. Set
+  `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=NO_CONTENT` on a workload to send none of it. Your product's
+  content mode in Impact AI decides what is kept.
+* The kit sends spans and names, never values: workload, image and environment variable names, never their values or
+  your secrets. Every field: [what leaves the cluster](docs/what-leaves-the-cluster.md).
+* Nothing is privileged except network capture, which you turn on per workload. Every webhook fails open: a workload
+  starts uninstrumented rather than wait for the kit ([failure modes](docs/failure-modes.md),
+  [security model](docs/security-model.md)).
+* Your other tool's keys pass through the gateway in memory and are never stored or logged.
+
+## Versions and support
+
+| Tool | Version line | Tags | Verify |
+|---|---|---|---|
+| Kit (chart, images, layers, installers) | Semantic Versioning; before 1.0 a minor release may break, listed first in the [changelog](CHANGELOG.md) | `v<version>` | cosign signatures, SBOMs and provenance on every artifact ([verify](chart/impact-ai/README.md#verify-what-you-install)) |
+| Release action | Semantic Versioning; pin a full commit, Dependabot proposes updates | `release-action/v<version>` | [release-action/](release-action/README.md) |
+| Impact SDK | Its own, on PyPI and npm | | the package registries' provenance |
+
+The chart and the images `autoinstrumentation-python`, `autoinstrumentation-nodejs`, `autoinstrumentation-java`,
+`autoinstrumentation-dotnet` and `kubernetes-reporter` are signed with cosign by the release workflow's identity, with signed SBOMs and GitHub build provenance; each GitHub release
+carries `SHA256SUMS` with its signature, and its notes give the command that checks them
+([verify what you install](chart/impact-ai/README.md#verify-what-you-install)).
+
+A runtime version leaves in the first release after its upstream end of life, announced one release ahead. Security fixes
+go into the latest release only ([SUPPORT.md](SUPPORT.md#security-fixes)).
+
+## Documentation
+
+* [Install options](docs/install.md), [how injection works](docs/how-injection-works.md),
+  [network capture](docs/network-capture.md)
+* Outside Kubernetes: [AWS Lambda](docs/aws-lambda.md), [Amazon ECS and Fargate](docs/aws-ecs.md),
+  [virtual machines](docs/virtual-machines.md), [Azure](docs/azure.md)
+* [Coexistence and stand-down](docs/coexistence.md), [what leaves the cluster](docs/what-leaves-the-cluster.md),
+  [failure modes](docs/failure-modes.md), [security model](docs/security-model.md)
+* [Compatibility](docs/compatibility.md), [troubleshooting](docs/troubleshooting.md)
+* [Changelog](CHANGELOG.md) and [how a release is made](RELEASING.md)
+
+## Support, security and contributing
+
+* Bugs and questions: [SUPPORT.md](SUPPORT.md). Vulnerabilities: [SECURITY.md](SECURITY.md), never a public issue.
+* Issues and pull requests are welcome; sign off your commits (DCO). How the tools are built and tested:
+  [CONTRIBUTING.md](CONTRIBUTING.md). [Code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE). Every image carries both in `/licenses`, with the
-license and notice files of everything it bundles (the Python distributions, the npm packages, the Go modules and
-runtime, BusyBox) and an index, all collected by the build from the packages themselves; the chart carries them too,
-with the Operator chart's own. Every source file of ours has an `SPDX-License-Identifier: Apache-2.0` header, which
-`make lint` checks.
+Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE). Every image and layer carries both in `/licenses`,
+with the license and notice files of everything it bundles.

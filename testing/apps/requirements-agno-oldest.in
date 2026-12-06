@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The Agno workload (app_agno.py) at the floor of opentelemetry-instrumentation-genai-agno (>=2.0.0): the qualification's
+# range of agno runs from this cell to the one of requirements-agno.txt.
+fastapi==0.162.0  # as in requirements.txt
+uvicorn==0.54.0
+openai==3.42.1  # as in requirements.txt: the same OpenAI SDK under every fixture
+agno==2.0.0

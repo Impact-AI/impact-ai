@@ -62,3 +62,43 @@ test('the hook is registered with the arguments it was given, and an error of th
     assert.equal(process.emitWarning, recorder, 'put back after an error as well');
   });
 });
+
+// The loader hook in the application's own thread (module.registerHooks), where the Node.js release can run it: the
+// asynchronous one pays a round trip to its thread for every module the application imports.
+function fakeTree(supported, registered) {
+  const files = {
+    'import-in-the-middle/supports-sync-hooks.mjs': { supportsSyncHooks: () => supported },
+    'import-in-the-middle/register-hooks.mjs': { register: () => registered.push('registered') },
+  };
+  return (name) => {
+    if (!(name in files)) throw new Error('unexpected ' + name);
+    return files[name];
+  };
+}
+
+test('the synchronous loader hook is registered where the library says the release can run it', () => {
+  const registered = [];
+  assert.equal(runtime.registerSyncLoaderHook(fakeTree(true, registered), { registerHooks() {} }), true);
+  assert.deepEqual(registered, ['registered']);
+});
+
+test('without it the caller registers the asynchronous one: no module.registerHooks, or a release the library rules out', () => {
+  const registered = [];
+  assert.equal(runtime.registerSyncLoaderHook(fakeTree(true, registered), {}), false);
+  assert.equal(runtime.registerSyncLoaderHook(fakeTree(true, registered), null), false);
+  assert.equal(runtime.registerSyncLoaderHook(fakeTree(false, registered), { registerHooks() {} }), false);
+  assert.deepEqual(registered, []);
+});
+
+test('a process that cannot require an ES module (--no-experimental-require-module, as AWS\'s Node.js runtime starts) falls back to the asynchronous hook', () => {
+  for (const code of ['ERR_REQUIRE_ESM', 'ERR_REQUIRE_ASYNC_MODULE']) {
+    const tree = () => {
+      throw Object.assign(new Error('require() of ES Module is not supported'), { code });
+    };
+    assert.equal(runtime.registerSyncLoaderHook(tree, { registerHooks() {} }), false, code);
+  }
+  const broken = () => {
+    throw new Error('the library is not there');
+  };
+  assert.throws(() => runtime.registerSyncLoaderHook(broken, { registerHooks() {} }), /not there/, 'any other failure is the caller\'s to report');
+});

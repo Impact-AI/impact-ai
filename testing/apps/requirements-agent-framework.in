@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The Microsoft Agent Framework workload (app_agent_framework.py) on agent-framework-core 1: FastAPI under uvicorn, the
+# agent framework and the OpenAI SDK it calls the model with. No other agent framework, so that a change to this library's
+# pins touches no other library's cells.
+fastapi==0.162.0  # as in requirements.txt
+uvicorn==0.54.0
+agent-framework-core==1.26.0
+agent-framework-openai==1.18.2

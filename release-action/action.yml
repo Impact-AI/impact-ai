@@ -1,0 +1,308 @@
+# SPDX-License-Identifier: Apache-2.0
+
+name: Impact AI agent release
+description: >-
+  The release steps of an Impact AI agent for Azure, run by your own workflow: they read the Azure setup for the job's
+  environment, deploy or reconcile one immutable version, run the kept checks, and publish the content-free confirmation.
+  With kind application, the steps around an application's own Azure Developer CLI release: they name the version and
+  confirm what the workflow deployed.
+author: Impact AI
+# One action, called by the customer's own workflow in up to four steps, in this order. The workflow keeps its triggers, its
+# GitHub environment, its permissions and the Azure login in view; this action holds the steps in between.
+#
+#   mode: prepare    Before any Azure authority: the Azure ids for the environment, the attempt's phase, and (Production) the
+#                    reviewed pin, its successful Development run and the bundle. Outputs the ids for azure/login and the
+#                    release mode.
+#   mode: deploy     After azure/login, when `release-mode` is `deploy`: one version may be written.
+#   mode: reconcile  After azure/login, when `release-mode` is `reconcile`: read and adopt only, never write a version.
+#   mode: finish     Always: keep the content-free attempt phase and check evidence.
+#
+# The deploy step must be named "Deploy and verify one immutable version" (Development) or "Apply only the reviewed
+# Production release or rollback" (Production) in the calling workflow: GitHub's record of an earlier attempt shows that step
+# as skipped only when it never started, and any other name leaves the job reconciliation-only. The README says more.
+#
+# kind: application runs two modes around the workflow's own `azd provision` and `azd deploy` (Development) or its
+# deploy of the pinned images (Production), and its own tests:
+#
+#   mode: prepare    Names the version (Development: this workflow's run number; Production: the pin's, after its successful
+#                    Development run is verified), the release id, the image tag and the span stamp, opens the check run
+#                    "impact.ai / release confirmed" as in progress, and passes the environment's Azure ids (its GitHub
+#                    variables, which `azd pipeline config` sets, in the job's env) through for azure/login.
+#   mode: finish     Always: completes that check run from out/application-receipt.json, which the workflow wrote. A missing
+#                    or wrong receipt completes it as failed and fails the step.
+inputs:
+  environment:
+    description: development or production, as the workflow's GitHub environment (Development or Production).
+    required: true
+  mode:
+    description: prepare, deploy, reconcile or finish (see the comment at the head of this file).
+    required: true
+  kind:
+    description: >-
+      agent (an agent prepared on impact.ai, released from agent/) or application (an application made from Agent on Azure
+      0.2.0, whose own workflow builds and deploys both services; modes prepare and finish only).
+    required: false
+    default: agent
+  product-key:
+    description: >-
+      Deprecated, read until the kit's 1.0.0: a key for a job that cannot ask GitHub for an OIDC token. Leave it unset and
+      remove it from the workflow: a job with `id-token: write` proves itself with its token and needs no key.
+    required: false
+    default: ""
+outputs:
+  client-id:
+    description: The environment's Azure client id, for azure/login. Set by mode prepare.
+    value: ${{ steps.setup-development.outputs.client-id || steps.setup-production.outputs.client-id || steps.application.outputs.client-id }}
+  tenant-id:
+    description: The Azure tenant id, for azure/login. Set by mode prepare.
+    value: ${{ steps.setup-development.outputs.tenant-id || steps.setup-production.outputs.tenant-id || steps.application.outputs.tenant-id }}
+  subscription-id:
+    description: The Azure subscription id, for azure/login. Set by mode prepare.
+    value: ${{ steps.setup-development.outputs.subscription-id || steps.setup-production.outputs.subscription-id || steps.application.outputs.subscription-id }}
+  release-mode:
+    description: deploy (a version may be written) or reconcile (read and adopt only). Set by mode prepare.
+    value: ${{ steps.phase.outputs.mode || steps.application.outputs.release-mode }}
+  version:
+    description: kind application, mode prepare. The version released, a number (Development's run number, or the pin's).
+    value: ${{ steps.application.outputs.version }}
+  release-id:
+    description: kind application, mode prepare. The release id, the same in Development and Production.
+    value: ${{ steps.application.outputs.release-id }}
+  image-tag:
+    description: kind application, mode prepare. The tag both images carry, v<version>-<short commit>.
+    value: ${{ steps.application.outputs.image-tag }}
+  revision-suffix:
+    description: kind application, mode prepare. The Container Apps revision suffix of the version, v<version>.
+    value: ${{ steps.application.outputs.revision-suffix }}
+  resource-attributes:
+    description: >-
+      kind application, mode prepare. The release stamp for both services' spans, as OTEL_RESOURCE_ATTRIBUTES writes it
+      (service.name and impact.release.revision are each service's own).
+    value: ${{ steps.application.outputs.resource-attributes }}
+  backend-image:
+    description: kind application, mode prepare, Production. The backend image the verified pin names.
+    value: ${{ steps.application.outputs.backend-image }}
+  frontend-image:
+    description: kind application, mode prepare, Production. The frontend image the verified pin names.
+    value: ${{ steps.application.outputs.frontend-image }}
+runs:
+  using: composite
+  steps:
+    - name: Check the inputs
+      shell: bash
+      env:
+        ENVIRONMENT: ${{ inputs.environment }}
+        MODE: ${{ inputs.mode }}
+        KIND: ${{ inputs.kind }}
+      run: |
+        case "$ENVIRONMENT" in development | production) ;; *) echo "::error::environment must be development or production"; exit 1 ;; esac
+        case "$MODE" in prepare | deploy | reconcile | finish) ;; *) echo "::error::mode must be prepare, deploy, reconcile or finish"; exit 1 ;; esac
+        case "$KIND" in agent) ;; application) case "$MODE" in prepare | finish) ;; *) echo "::error::kind application runs mode prepare or finish: the workflow deploys"; exit 1 ;; esac ;; *) echo "::error::kind must be agent or application"; exit 1 ;; esac
+    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      if: inputs.mode != 'finish' || inputs.kind == 'application'
+      with:
+        node-version: 26.10.0
+    # kind application: the version, the release id, the image tag and the span stamp; the check run opened as in
+    # progress; and the environment's Azure ids from its GitHub variables, which the workflow passes in its job's env.
+    - name: Name the application release and open its confirmation
+      id: application
+      if: inputs.kind == 'application' && inputs.mode == 'prepare'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        ENVIRONMENT: ${{ inputs.environment }}
+        GH_TOKEN: ${{ github.token }}
+      run: node "$ACTION_PATH/scripts/application.ts" prepare --environment "$ENVIRONMENT"
+    - name: Confirm the application release from the workflow's receipt
+      if: inputs.kind == 'application' && inputs.mode == 'finish'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        ENVIRONMENT: ${{ inputs.environment }}
+        GH_TOKEN: ${{ github.token }}
+      run: node "$ACTION_PATH/scripts/application.ts" finish --environment "$ENVIRONMENT"
+    # the Azure ids, the private release-inputs container and impact.ai's trace endpoint come from the release marker
+    # (agent/release.json, `azure.<environment>`), which impact.ai's own pull request wrote from the Azure setup it read through
+    # your read-only Azure connection: nothing to set in GitHub. A GitHub variable of the same name, where the workflow passes
+    # one in its job's env, overrides the marker's value. Nothing here is a secret.
+    - name: Read the Azure setup for Development
+      id: setup-development
+      if: inputs.mode == 'prepare' && inputs.environment == 'development' && inputs.kind == 'agent'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: node "$ACTION_PATH/scripts/setup-environment.ts" --environment development --definition-root .
+    - name: Identify the preceding attempt
+      id: attempt
+      if: inputs.mode == 'prepare' && inputs.kind == 'agent'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: node "$ACTION_PATH/scripts/phase.ts" previous
+    - name: Recover the preceding attempt phase
+      if: inputs.mode == 'prepare' && github.run_attempt > 1 && inputs.kind == 'agent'
+      continue-on-error: true
+      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      with:
+        name: azure-${{ inputs.environment }}-attempt-${{ steps.attempt.outputs.previous }}
+        path: previous-phase
+        run-id: ${{ github.run_id }}
+        github-token: ${{ github.token }}
+    # GitHub's own record of the earlier attempts backs up the phase artifact, which can be unavailable on a rerun: an earlier
+    # attempt whose deploy step was skipped never started a version write. Anything else stays reconciliation-only.
+    - name: Preserve a conservative phase before any provider authority
+      id: phase
+      if: inputs.mode == 'prepare' && inputs.kind == 'agent'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        GH_TOKEN: ${{ github.token }}
+        IMPACT_FULL_DEPLOY_STEP: ${{ inputs.environment == 'production' && 'Apply only the reviewed Production release or rollback' || 'Deploy and verify one immutable version' }}
+      run: node "$ACTION_PATH/scripts/phase.ts" init
+    - name: Inspect the exact merged definition before obtaining Azure authority
+      if: inputs.mode == 'prepare' && inputs.environment == 'development' && inputs.kind == 'agent'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: node "$ACTION_PATH/scripts/release.ts" --environment development --action inspect
+    - name: Verify the reviewed pin and its successful customer workflow
+      id: pin
+      if: inputs.mode == 'prepare' && inputs.environment == 'production' && inputs.kind == 'agent'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        GH_TOKEN: ${{ github.token }}
+      run: node "$ACTION_PATH/scripts/check-run.ts"
+    - name: Download the bundle the pin names
+      if: inputs.mode == 'prepare' && inputs.environment == 'production' && inputs.kind == 'agent'
+      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      with:
+        name: ${{ steps.pin.outputs.action == 'deploy' && 'azure-development-bundle' || 'azure-production-bundle' }}
+        path: bundle
+        run-id: ${{ steps.pin.outputs.run_id }}
+        github-token: ${{ github.token }}
+    - name: Verify every receipt field against the reviewed pin
+      id: receipt
+      if: inputs.mode == 'prepare' && inputs.environment == 'production' && inputs.kind == 'agent'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        GH_TOKEN: ${{ github.token }}
+        CHECK_RECEIPT: 'true'
+      run: node "$ACTION_PATH/scripts/check-run.ts"
+    - name: Inspect the immutable bundle
+      if: inputs.mode == 'prepare' && inputs.environment == 'production' && inputs.kind == 'agent'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        GH_TOKEN: ${{ github.token }}
+        RELEASE_ACTION: ${{ steps.pin.outputs.action }}
+        BUNDLE_DIGEST: ${{ steps.pin.outputs.bundle_digest }}
+      run: |
+        if [ "$RELEASE_ACTION" = rollback ]; then
+          node "$ACTION_PATH/scripts/release.ts" --environment production --bundle bundle --action inspect --expected-digest "$BUNDLE_DIGEST" --knowledge-receipt bundle/receipt.json
+        else
+          node "$ACTION_PATH/scripts/release.ts" --environment production --bundle bundle --action inspect --expected-digest "$BUNDLE_DIGEST"
+        fi
+    - name: Read the Azure setup for Production
+      id: setup-production
+      if: inputs.mode == 'prepare' && inputs.environment == 'production' && inputs.kind == 'agent'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: node "$ACTION_PATH/scripts/setup-environment.ts" --environment production --definition-root bundle
+    # The later steps of the job read what the pin and the receipt verified from the job's environment, as the steps that follow
+    # azure/login are other steps of the workflow and cannot read this one's outputs.
+    - name: Keep the verified pin for the release step
+      if: inputs.mode == 'prepare' && inputs.environment == 'production' && inputs.kind == 'agent'
+      shell: bash
+      env:
+        RELEASE_ACTION: ${{ steps.pin.outputs.action }}
+        BUNDLE_DIGEST: ${{ steps.pin.outputs.bundle_digest }}
+        AGENT_VERSION: ${{ steps.pin.outputs.agent_version }}
+        SOURCE_COMMIT: ${{ steps.receipt.outputs.source_commit }}
+      run: |
+        for value in "$RELEASE_ACTION" "$BUNDLE_DIGEST" "$AGENT_VERSION" "$SOURCE_COMMIT"; do
+          case "$value" in *[!A-Za-z0-9._:-]*) echo "::error::the verified pin holds a value that is not one token"; exit 1 ;; esac
+        done
+        {
+          echo "IMPACT_PIN_ACTION=$RELEASE_ACTION"
+          echo "IMPACT_PIN_BUNDLE_DIGEST=$BUNDLE_DIGEST"
+          echo "IMPACT_PIN_AGENT_VERSION=$AGENT_VERSION"
+          echo "IMPACT_PIN_SOURCE_COMMIT=$SOURCE_COMMIT"
+        } >> "$GITHUB_ENV"
+    # This job's own Azure identity writes the inputs once to the environment's private container. Without an OIDC token for
+    # impact.ai, or with a receipt already set, it says so and the fallback stands. A rollback runs on the receipt its earlier
+    # release kept; a promotion's job fetches Production's own copy, once.
+    - name: Fetch the private check inputs from impact.ai
+      if: (inputs.mode == 'deploy' || inputs.mode == 'reconcile') && inputs.environment == 'development'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: node "$ACTION_PATH/scripts/fetch-inputs.ts" --environment development --definition-root . --receipt "$RUNNER_TEMP/knowledge-development.json"
+    - name: Fetch the private check inputs from impact.ai
+      if: (inputs.mode == 'deploy' || inputs.mode == 'reconcile') && inputs.environment == 'production'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        if [ "$IMPACT_PIN_ACTION" != rollback ]; then
+          node "$ACTION_PATH/scripts/fetch-inputs.ts" --environment production --definition-root bundle --receipt "$RUNNER_TEMP/knowledge-production.json"
+        fi
+    # The mode is the step's own: `deploy` refuses when the phase files say reconcile, and `reconcile` never writes a version.
+    - name: Release one immutable version in Development
+      if: (inputs.mode == 'deploy' || inputs.mode == 'reconcile') && inputs.environment == 'development'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        IMPACT_RELEASE_MODE: ${{ inputs.mode }}
+        SOURCE_COMMIT: ${{ github.sha }}
+        # The deprecated input, under the key's earlier name: used only when GitHub gives no ID token.
+        IMPACT_PRODUCT_KEY: ${{ inputs.product-key }}
+      run: |
+        mkdir -p out
+        node "$ACTION_PATH/scripts/release.ts" --environment development --source-commit "$SOURCE_COMMIT" --receipt out/receipt.json
+        cp -R agent out/agent
+    - name: Release the reviewed pin in Production
+      if: (inputs.mode == 'deploy' || inputs.mode == 'reconcile') && inputs.environment == 'production'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        IMPACT_RELEASE_MODE: ${{ inputs.mode }}
+        GH_TOKEN: ${{ github.token }}
+        # The deprecated input, under the key's earlier name: used only when GitHub gives no ID token.
+        IMPACT_PRODUCT_KEY: ${{ inputs.product-key }}
+      run: |
+        mkdir -p out
+        # IMPACT_PIN_* were verified by mode prepare and kept in the job's environment.
+        if [ "$IMPACT_PIN_ACTION" = rollback ]; then
+          node "$ACTION_PATH/scripts/release.ts" --environment production --bundle bundle --source-commit "$IMPACT_PIN_SOURCE_COMMIT" --expected-digest "$IMPACT_PIN_BUNDLE_DIGEST" --action rollback --version "$IMPACT_PIN_AGENT_VERSION" --knowledge-receipt bundle/receipt.json --receipt out/receipt.json
+        else
+          node "$ACTION_PATH/scripts/release.ts" --environment production --bundle bundle --source-commit "$IMPACT_PIN_SOURCE_COMMIT" --expected-digest "$IMPACT_PIN_BUNDLE_DIGEST" --promotion-receipt bundle/receipt.json --receipt out/receipt.json
+        fi
+        cp -R bundle/agent out/agent
+    - name: Retain the verified source bundle for explicit promotion
+      if: inputs.mode == 'deploy' || inputs.mode == 'reconcile'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: azure-${{ inputs.environment }}-bundle
+        path: out/
+        retention-days: 90
+        if-no-files-found: error
+    - name: Publish the content-free exact release confirmation
+      if: inputs.mode == 'deploy' || inputs.mode == 'reconcile'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        GH_TOKEN: ${{ github.token }}
+      run: node "$ACTION_PATH/scripts/confirm-release.ts"
+    - name: Retain content-free attempt phase and check evidence
+      if: always() && inputs.mode == 'finish' && inputs.kind == 'agent'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: azure-${{ inputs.environment }}-attempt-${{ github.run_attempt }}
+        path: |
+          out/phase.json
+          out/checks-evidence.json
+        retention-days: 90
+        if-no-files-found: warn

@@ -3,7 +3,7 @@
 // Package kube is a minimal, read-only Kubernetes API client for the reporter.
 //
 // Every type in types.go is a decode target for an API response and holds names
-// only (AE-3): there is no field for environment values, container arguments,
+// only: there is no field for environment values, container arguments,
 // Secret or ConfigMap data, certificates, or annotations outside the allowlist.
 // Values that are not declared here are skipped by encoding/json, so they are
 // never stored, logged or sent. types_test.go enforces this by reflection.
@@ -125,10 +125,67 @@ type PodTemplate struct {
 	Spec     PodSpec      `json:"spec"`
 }
 
-// TemplateMeta keeps allowlisted annotations and the impact.ai labels only.
+// TemplateMeta keeps allowlisted annotations and the impact.ai labels, which are the only labels that can be reported.
+// Selectable holds all the labels, in memory, to decide whether a Service's selector matches the template. It is read
+// from the "labels" key by UnmarshalJSON and never sent.
 type TemplateMeta struct {
 	Annotations AllowedAnnotations `json:"annotations"`
 	Labels      ImpactLabels       `json:"labels"`
+	Selectable  SelectorLabels     `json:"selectable"` // not a Kubernetes field: filled from "labels"
+}
+
+// UnmarshalJSON reads the labels twice: the impact.ai ones into Labels, all of them into Selectable.
+func (m *TemplateMeta) UnmarshalJSON(data []byte) error {
+	type plain TemplateMeta
+	var p plain
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	var all struct {
+		Labels SelectorLabels `json:"labels"`
+	}
+	if err := json.Unmarshal(data, &all); err != nil {
+		return err
+	}
+	p.Selectable = all.Labels
+	*m = TemplateMeta(p)
+	return nil
+}
+
+// SelectorLabels is a set of label pairs used only to compare a Service's selector with a pod template's labels. It
+// is never copied into the snapshot: the matching code reads names of workloads and Services out of the comparison.
+type SelectorLabels map[string]string
+
+// UnmarshalJSON keeps the string entries of a labels or selector object.
+func (l *SelectorLabels) UnmarshalJSON(data []byte) error {
+	*l = decodeStringMap(data, func(string) bool { return true })
+	return nil
+}
+
+// Selects reports whether every pair of the selector is among the labels. An empty selector selects nothing: a Service
+// without a selector has no pods of its own to match.
+func (l SelectorLabels) Selects(labels SelectorLabels) bool {
+	if len(l) == 0 {
+		return false
+	}
+	for key, value := range l {
+		if got, ok := labels[key]; !ok || got != value {
+			return false
+		}
+	}
+	return true
+}
+
+// ServiceSpec is the part of a Service's spec the inventory needs: the selector, to find the workloads behind it. Ports,
+// cluster IPs, external names and everything else are not decoded.
+type ServiceSpec struct {
+	Selector SelectorLabels `json:"selector"`
+}
+
+// Service is one item of GET /api/v1/services.
+type Service struct {
+	Metadata ObjectMeta  `json:"metadata"`
+	Spec     ServiceSpec `json:"spec"`
 }
 
 // PodSpec is the part of a pod specification the inventory needs.
@@ -154,15 +211,16 @@ type Container struct {
 	VolumeMounts []VolumeMount   `json:"volumeMounts"`
 }
 
-// EnvVar is an environment variable without its value.
+// EnvVar is an environment variable without its value. A variable with no valueFrom is set to a literal.
 type EnvVar struct {
 	Name      string        `json:"name"`
 	ValueFrom *EnvVarSource `json:"valueFrom"`
 }
 
-// EnvVarSource names the Secret behind a variable.
+// EnvVarSource names the Secret or ConfigMap behind a variable.
 type EnvVarSource struct {
-	SecretKeyRef *KeyRef `json:"secretKeyRef"`
+	SecretKeyRef    *KeyRef `json:"secretKeyRef"`
+	ConfigMapKeyRef *KeyRef `json:"configMapKeyRef"`
 }
 
 // KeyRef is a reference to a key of a named Secret.

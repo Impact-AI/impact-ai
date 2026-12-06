@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+# Two Go programs that call the model provider (the mock) in a namespace of their own: the one network capture is turned on
+# for, and one it is not. Neither has tracing of its own.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: capture-go
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: go-caller, namespace: capture-go}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: go-caller}}
+  template:
+    metadata: {labels: {app: go-caller}}
+    spec:
+      containers:
+        - name: app
+          image: localhost/impact-instrumentation/fixture-go:1
+          imagePullPolicy: IfNotPresent
+          env: [{name: PROVIDER_URL, value: "http://mock.impact-mock.svc:8080"}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: other-caller, namespace: capture-go}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: other-caller}}
+  template:
+    metadata: {labels: {app: other-caller}}
+    spec:
+      containers:
+        - name: app
+          image: localhost/impact-instrumentation/fixture-go:1
+          imagePullPolicy: IfNotPresent
+          env: [{name: PROVIDER_URL, value: "http://mock.impact-mock.svc:8080"}]

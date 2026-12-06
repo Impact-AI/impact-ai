@@ -8,7 +8,9 @@ workload object changes: nothing restarts, and Argo CD or Flux have nothing to f
 workload is covered at its next rollout.
 
 * The pod has no Kubernetes permission and mounts no service account token: the list reaches it over HTTPS, with the
-  ingest key as bearer.
+  ingest key as bearer. The one exception is Copy to impact.ai (forward.copy.enabled): the pod then gets a token whose
+  role may read and patch the one Secret of routes, nothing else, and writes a route into it before it switches the
+  first pod to a new backend.
 * It fails open everywhere: failurePolicy Ignore and a short timeout on the webhook, no list means no annotation, and a
   pod, namespace or workload labelled impact.ai/opt-out is never touched.
 * The webhook configuration is named so that it sorts before the Operator's; the Operator's pod webhook is called again
@@ -17,6 +19,8 @@ workload is covered at its next rollout.
 */ -}}
 {{- $name := include "cluster-kit.coverName" . }}
 {{- $cert := include "cluster-kit.coverCertificate" . | fromJson }}
+{{- $copy := include "cluster-kit.copyEnabled" . }}
+{{- $routes := printf "%s-routes" (include "cluster-kit.forwardName" .) }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -24,8 +28,41 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "cluster-kit.labels" . | nindent 4 }}
-automountServiceAccountToken: false
+automountServiceAccountToken: {{ ternary "true" "false" (not (empty $copy)) }}
 ---
+{{- if $copy }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+rules:
+  # Add a route to the one Secret that holds the original targets of the switched workloads. The Secret is made by the
+  # chart, so there is no create; a patch names the version it read and fails when another cover pod wrote first.
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ $routes | quote }}]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+{{- end }}
 apiVersion: v1
 kind: Secret
 metadata:
@@ -82,7 +119,7 @@ spec:
         checksum/key: {{ include "cluster-kit.keyChecksum" . | quote }}
     spec:
       serviceAccountName: {{ $name }}
-      automountServiceAccountToken: false
+      automountServiceAccountToken: {{ ternary "true" "false" (not (empty $copy)) }}
       terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
@@ -104,6 +141,12 @@ spec:
             {{- end }}
             - {{ printf "--instrumentation=%s/%s" .Release.Namespace (include "cluster-kit.instrumentationName" .) | quote }}
             - {{ printf "--poll-interval=%s" .Values.cover.pollInterval | quote }}
+            {{- if $copy }}
+            - {{ printf "--copy-gateway=http://%s.%s.svc" (include "cluster-kit.forwardName" .) .Release.Namespace | quote }}
+            - {{ printf "--copy-routes-secret=%s" $routes | quote }}
+            - {{ printf "--namespace=%s" .Release.Namespace | quote }}
+            - {{ printf "--copy-ports=%d-%d" (int .Values.forward.copy.firstPort) (int (sub (add (int .Values.forward.copy.firstPort) (int .Values.forward.copy.ports)) 1)) | quote }}
+            {{- end }}
           ports:
             - name: webhook
               containerPort: 9443

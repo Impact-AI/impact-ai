@@ -1,0 +1,35 @@
+{
+  "schema": "impact.ecs.pattern.v1",
+  "description": "The change that covers an Amazon ECS service: an init container that copies the language package into a volume shared with the application, the application's start settings, and a collector container that holds the ingest key and adds the task's placement. scripts/render_ecs.py writes it for a task definition; docs/aws-ecs.md explains it.",
+  "volume": "impact-ai",
+  "mountPath": "/impact-ai",
+  "export": {"environmentVariable": "IMPACT_OTLP_ENDPOINT", "endpoint": "http://localhost:4318"},
+  "init": {
+    "name": "impact-ai-init",
+    "user": "0",
+    "comment": "ECS makes a shared volume that belongs to root, so the init container that fills it runs as root: it reads its own image, writes the volume and nothing else, with a read-only root file system and no capability. The payload's files are readable by every user, so the application runs as whoever it runs as."
+  },
+  "collector": {
+    "name": "impact-ai-collector",
+    "image": "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector:0.164.0@sha256:28b6d41ac51bff6b41ba5e8fe503569ffb9d6a1ea90f7a78419e86f34e44f750",
+    "cpu": 102,
+    "memoryReservation": 64,
+    "goMemLimit": "52MiB",
+    "configEnvironmentVariable": "IMPACT_COLLECTOR_CONFIG",
+    "configFile": "collector/config.yaml",
+    "keyEnvironmentVariable": "IMPACT_API_KEY",
+    "secretField": "ingest-key"
+  },
+  "languages": {
+    "python": {
+      "image": "ghcr.io/impact-ai/autoinstrumentation-python",
+      "copy": {"glibc": "/autoinstrumentation/.", "musl": "/autoinstrumentation-musl/."},
+      "prepend": {"PYTHONPATH": "{mount}/opentelemetry/instrumentation/auto_instrumentation:{mount}", "separator": ":"}
+    },
+    "nodejs": {
+      "image": "ghcr.io/impact-ai/autoinstrumentation-nodejs",
+      "copy": {"glibc": "/autoinstrumentation/."},
+      "append": {"NODE_OPTIONS": "--require {mount}/autoinstrumentation.js", "separator": " "}
+    }
+  }
+}

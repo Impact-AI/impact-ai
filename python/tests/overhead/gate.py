@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""The overhead gate (AE-17): what the budget is, and how the measurements are held to it.
+"""The overhead gate: what the budget is, and how the measurements are held to it.
 
 A round starts the workload without injection and the same workload with the payload injected, side by side, and
 measures both. The overhead of a round is the difference between its two sides, per metric, so that whatever the
@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import statistics
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 # metric -> (budget, unit). A value above the budget fails; a value at it passes.
 GATES = {
@@ -27,6 +27,21 @@ GATES = {
     "start_s": (2.0, "s"),
 }
 METRICS = tuple(GATES)
+
+# The JVM and .NET load more than a Python or Node.js process, so memory and start time have figures of their own; the
+# CPU
+# per model call is the same for every runtime. The recommended option of the definition: +64 MiB and +3 s on the JVM,
+# +64 MiB
+# and +2 s on .NET (the first measurement, with the agents' reduced scope in place, confirms or revises them).
+RUNTIME_GATES = {
+    "java": {"memory_mib": (64.0, "MiB"), "start_s": (3.0, "s")},
+    "dotnet": {"memory_mib": (64.0, "MiB"), "start_s": (2.0, "s")},
+}
+
+
+def gates_for(runtime: str) -> dict[str, tuple[float, str]]:
+    """The budget of a runtime's workloads, by metric."""
+    return {**GATES, **RUNTIME_GATES.get(runtime, {})}
 
 
 @dataclass(frozen=True)
@@ -57,6 +72,7 @@ class Verdict:
     differences: dict[str, list[float]]
     median: dict[str, float]
     ok_by_metric: dict[str, bool]
+    gates: dict[str, tuple[float, str]] = field(default_factory=lambda: dict(GATES))
 
     @property
     def ok(self) -> bool:
@@ -67,7 +83,7 @@ class Verdict:
 
     def describe(self) -> str:
         parts = []
-        for metric, (budget, unit) in GATES.items():
+        for metric, (budget, unit) in self.gates.items():
             mark = "ok" if self.ok_by_metric[metric] else "OVER"
             parts.append(f"{metric} {self.median[metric]:+.2f} {unit} (budget +{budget:g}, {mark})")
         return "; ".join(parts)
@@ -81,16 +97,18 @@ def median(values: Sequence[float]) -> float:
     return statistics.median(values)
 
 
-def judge(rounds: Sequence[Round]) -> Verdict:
-    """The verdict of one measurement: the median of the paired differences against each budget."""
+def judge(rounds: Sequence[Round], runtime: str = "python") -> Verdict:
+    """The verdict of one measurement: the median of the paired differences against each budget of the runtime."""
     if not rounds:
         raise ValueError("a measurement has at least one round")
     differences = paired_differences(rounds)
     medians = {metric: median(values) for metric, values in differences.items()}
+    gates = gates_for(runtime)
     return Verdict(
         differences=differences,
         median=medians,
-        ok_by_metric={metric: medians[metric] <= GATES[metric][0] for metric in METRICS},
+        ok_by_metric={metric: medians[metric] <= gates[metric][0] for metric in METRICS},
+        gates=gates,
     )
 
 

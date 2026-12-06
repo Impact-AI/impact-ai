@@ -1,0 +1,8 @@
+{
+  "name": "fixture-genai-3",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@google/genai": "3.6.1"
+  }
+}

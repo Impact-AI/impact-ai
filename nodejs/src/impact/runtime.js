@@ -10,48 +10,66 @@
 //
 //   * the instrumentations are handed our provider explicitly, so the spans of the libraries they patch never depend on
 //     the global provider;
-//   * the provider is registered globally only when Anthropic's SDK is installed. Its own spans (0.134.0 and later) are
-//     made with the global provider and nothing else can reach them. The context manager is global in any case: it is
-//     what lets a model call hang under the request that made it.
+//   * the provider is registered globally only when a library that makes its own spans with the global provider is
+//     installed and traced: Anthropic's SDK (0.134.0 and later) or Google's Agent Development Kit, which nothing else can
+//     reach. The context manager is global in any case: it is what lets a model call hang under the request that made it.
 
 const path = require('path');
-const { createRequire, register } = require('module');
+const nodeModule = require('module');
+const { createRequire, register } = nodeModule;
 const { pathToFileURL } = require('url');
 const defaults = require('./defaults');
 const plan = require('./plan');
+const routes = require('./routes');
 const qualification = require('./qualification');
 const otlp = require('./otlp');
 const { ImpactSpanExporter } = require('./exporter');
 const { BoundedBatchSpanProcessor, flushOnExit } = require('./processor');
+const { BusinessContext, propagator } = require('./business-context');
+const { ModelCallNesting } = require('./nesting');
 const { VERSION } = require('./version');
+
+// The processor of the running instrumentation, for a platform that sends when it chooses (aws-lambda.js).
+const current = { processor: null };
+
+/** The library (npm name) a hook of the kit is named after: `mcp` is `@modelcontextprotocol/sdk`. */
+function libraryOfHook(short) {
+  return Object.keys(plan.LIBRARIES).find((name) => !plan.LIBRARIES[name].follows && plan.LIBRARIES[name].short === short);
+}
+
+/** The name of an exception's type, as a word the report can carry; `Error` for anything that is not one. */
+function exceptionType(error) {
+  const name = error && typeof error === 'object' ? error.name || (error.constructor && error.constructor.name) : undefined;
+  return typeof name === 'string' && /^[A-Za-z_$][A-Za-z0-9_$.]{0,63}$/.test(name) ? name : 'Error';
+}
+
+/**
+ * What a hook that threw inside the application's own `require` or `import` leaves behind: nothing to throw there, and the
+ * setup report has gone out already. The library is taken off the traced set with the exception's type (never its message,
+ * which may hold what the application passed in), and `changed` is called once, so that a second `active` report says so,
+ * as the Python package's does.
+ */
+function noter(decisions, changed) {
+  return function note(name, error) {
+    try {
+      const npmName = libraryOfHook(name);
+      if (!npmName || !decisions[npmName] || decisions[npmName].action !== 'trace') return;
+      const why = 'its hook threw ' + exceptionType(error);
+      const members = [npmName].concat(Object.keys(plan.LIBRARIES).filter((other) => plan.LIBRARIES[other].follows === npmName));
+      for (const member of members) {
+        if (decisions[member] && decisions[member].action === 'trace') decisions[member] = { action: 'skip', why };
+      }
+      changed();
+    } catch (reportError) {
+      // a note about a failure is no reason for another
+    }
+  };
+}
 
 /** The disabled-instrumentations check of the workload: `enabled('express')`. */
 function enabledCheck(env) {
   const off = defaults.disabledInstrumentations(env);
   return (name) => off.indexOf('all') < 0 && off.indexOf(name) < 0;
-}
-
-/** OpenInference's instrumentation, told which openai module the application loaded (see shims/openai). */
-function openAiInstrumentation(treeRequire, packageName, provider, traceConfig) {
-  const Base = treeRequire(packageName).OpenAIInstrumentation;
-  const shim = treeRequire('openai');
-  class ImpactOpenAIInstrumentation extends Base {
-    patch(moduleExports, moduleVersion) {
-      try {
-        shim.__setApplicationModule(moduleExports);
-      } catch (error) {
-        // the instrumentation then finds no APIPromise to compare with, and treats a response as a plain value
-      }
-      return super.patch(moduleExports, moduleVersion);
-    }
-
-    // The older line of the instrumentation (openai 4) builds its tracer once, from the global provider, and never again.
-    setTracerProvider(tracerProvider) {
-      super.setTracerProvider(tracerProvider);
-      if (this.oiTracer) this.oiTracer.tracer = this.tracer;
-    }
-  }
-  return new ImpactOpenAIInstrumentation({ tracerProvider: provider, traceConfig });
 }
 
 /** The code of a warning, from the arguments of process.emitWarning(). */
@@ -78,6 +96,33 @@ function registerLoaderHook(registerHook, hook, options) {
   } finally {
     process.emitWarning = emit;
   }
+}
+
+/**
+ * Register import-in-the-middle's loader hook in the application's own thread, with `module.registerHooks`, where the Node.js
+ * release can run it (22.22.3, 24.11.1, 25.1.0 and 26.0.0 on; the library's own `supportsSyncHooks` says). Returns whether it
+ * did. The asynchronous `module.register` runs the hook on a thread of its own and pays a round trip to it for every module
+ * the application imports: on an application that loads Mistral's SDK (some 1,400 files) that was 3 to 7 seconds of start
+ * and 110 to 190 MiB more than the same application without the package, against a budget of 2 s and 40 MiB; in the
+ * application's thread the same workload costs a fraction of it (see docs/compatibility.md).
+ */
+function registerSyncLoaderHook(treeRequire, nodeModule) {
+  if (!nodeModule || typeof nodeModule.registerHooks !== 'function') return false;
+  let supportsSyncHooks;
+  let registerHooks;
+  try {
+    ({ supportsSyncHooks } = treeRequire('import-in-the-middle/supports-sync-hooks.mjs'));
+    registerHooks = treeRequire('import-in-the-middle/register-hooks.mjs');
+  } catch (error) {
+    // The library's two files are ES modules, and a process started with --no-experimental-require-module (AWS's Node.js
+    // runtime starts every function so) cannot `require` them on any release. Nothing is registered yet: the loader hook
+    // on its own thread, which needs no `require` of an ES module, takes over.
+    if (error && (error.code === 'ERR_REQUIRE_ESM' || error.code === 'ERR_REQUIRE_ASYNC_MODULE')) return false;
+    throw error;
+  }
+  if (!supportsSyncHooks()) return false;
+  registerHooks.register();
+  return true;
 }
 
 // The server span of the request is the span that matters; the layers of Express and Koa (every middleware, router and
@@ -121,15 +166,18 @@ function arm(input) {
 
   const exporter = new ImpactSpanExporter({ env });
   const processor = new BoundedBatchSpanProcessor(exporter, { env, suppress });
+  current.processor = processor;
   const provider = new (treeRequire(tree.provider.module)[tree.provider.name])({
     resource: resourceFromAttributes(otlp.resourceAttributes(env)),
-    spanProcessors: [processor],
+    // The user, session and use case the application put in baggage, on every span of this provider (business-context.js).
+    spanProcessors: [new BusinessContext(api), new ModelCallNesting(), processor],
   });
 
   const contextManager = new AsyncLocalStorageContextManager();
   contextManager.enable();
   api.context.setGlobalContextManager(contextManager);
-  api.propagation.setGlobalPropagator(new core.W3CTraceContextPropagator());
+  // Trace context; a caller's baggage only where the workload trusts its callers (business-context.js).
+  api.propagation.setGlobalPropagator(propagator(core, env));
 
   // An ES module is only patched where the matrix proved it: the loader hook is registered for those, and only when it
   // cannot break a library of the application's (see qualification.hook).
@@ -137,13 +185,16 @@ function arm(input) {
   const loader = esm ? qualification.hook(table, nodeMajor, env, decisions, tree.name) : { register: false };
   if (loader.register && typeof register === 'function') {
     try {
-      const hook = path.join(treeDir, 'node_modules', '@opentelemetry', 'instrumentation', 'hook.mjs');
-      registerLoaderHook(register, pathToFileURL(hook), { parentURL: pathToFileURL(__filename) });
+      if (!registerSyncLoaderHook(treeRequire, nodeModule)) {
+        const hook = path.join(treeDir, 'node_modules', '@opentelemetry', 'instrumentation', 'hook.mjs');
+        registerLoaderHook(register, pathToFileURL(hook), { parentURL: pathToFileURL(__filename) });
+      }
     } catch (error) {
       skipped.esm = 'the loader hook did not register: ' + error.message;
     }
   }
 
+  let finished = false;
   const instrumentations = [];
   const add = (name, create) => {
     if (!enabled(name)) return false;
@@ -175,23 +226,51 @@ function arm(input) {
     });
   }
 
-  // OpenAI: a patched module (so an ES module is traced only where the matrix says so, see plan.js).
-  if (decisions.openai.action === 'trace') {
-    const traceConfig = defaults.contentOff(env) ? { hideInputs: true, hideOutputs: true } : undefined;
-    const name =
-      qualification.majorOf(packageNames.openai) === 4
-        ? '@arizeai/openinference-instrumentation-openai-v4'
-        : '@arizeai/openinference-instrumentation-openai';
-    instrumentations.push(openAiInstrumentation(treeRequire, name, provider, traceConfig));
-    armed.push('openai');
+  // The libraries the image traces: each one plan.decide marked `trace` is armed by its route (routes.js). One that fails to
+  // arm is left out and named in the report's skipped line; the others and the application go on.
+  const traceConfig = defaults.contentOff(env) ? { hideInputs: true, hideOutputs: true } : undefined;
+  const context = {
+    treeRequire,
+    api,
+    env,
+    provider,
+    packages: packageNames,
+    traceConfig,
+    cwd: input.cwd || process.cwd(),
+    entry: input.entry || null,
+    majorOf: qualification.majorOf,
+    contentOn: () => !defaults.contentOff(env),
+    register(name, instrumentation) {
+      if (!enabled(name)) return;
+      instrumentations.push(instrumentation);
+      armed.push(name);
+    },
+    add(instrumentation) {
+      instrumentations.push(instrumentation);
+    },
+    armed(name) {
+      armed.push(name);
+    },
+    useGlobalProvider() {
+      api.trace.setGlobalTracerProvider(provider);
+    },
+    // A hook that threw inside the application's own `require` or `import` (see noter).
+    note: noter(decisions, () => {
+      if (finished && typeof input.onSkipped === 'function') suppress(() => input.onSkipped());
+    }),
+  };
+  for (const npmName of Object.keys(routes.ROUTES)) {
+    const decision = decisions[npmName];
+    if (!decision || decision.action !== 'trace') continue;
+    try {
+      routes.ROUTES[npmName](context);
+    } catch (error) {
+      decisions[npmName] = { action: 'skip', why: String((error && error.name) || 'Error') + ' while arming ' + npmName };
+    }
   }
-
-  // Anthropic: the SDK's own spans, made with the global provider. Nothing is patched, so the module system does not matter.
+  // Anthropic's SDK reads this one to switch its own spans off; the workload's switch-off is passed on to it.
   const anthropic = decisions['@anthropic-ai/sdk'];
-  if (anthropic.action === 'trace') {
-    api.trace.setGlobalTracerProvider(provider);
-    armed.push('anthropic');
-  } else if (anthropic.disabled && env.ANTHROPIC_OPEN_TELEMETRY === undefined) {
+  if (anthropic && anthropic.disabled && env.ANTHROPIC_OPEN_TELEMETRY === undefined) {
     env.ANTHROPIC_OPEN_TELEMETRY = 'false';
   }
 
@@ -200,6 +279,7 @@ function arm(input) {
   // What is left in the queue when the event loop is empty is sent, within the limits of processor.flushAtExit().
   flushOnExit(processor);
 
+  finished = true;
   return {
     version: VERSION,
     armed: armed.sort(),
@@ -209,4 +289,4 @@ function arm(input) {
   };
 }
 
-module.exports = { arm, registerLoaderHook };
+module.exports = { arm, registerLoaderHook, registerSyncLoaderHook, current, noter, libraryOfHook, exceptionType };

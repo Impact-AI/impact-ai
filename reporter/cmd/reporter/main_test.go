@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/impact-ai/impact-ai-k8s/reporter/internal/kubetest"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/kubetest"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/golden-snapshot.json")
@@ -39,6 +39,7 @@ var apiPaths = map[string]string{
 	"/apis/batch/v1/cronjobs":    "cronjobs.json",
 	"/apis/batch/v1/jobs":        "jobs.json",
 	"/api/v1/pods":               "pods.json",
+	"/api/v1/services":           "services.json",
 	"/api/v1/nodes":              "nodes.json",
 	"/api/v1/namespaces":         "namespaces.json",
 	"/apis/admissionregistration.k8s.io/v1/mutatingwebhookconfigurations": "mutatingwebhookconfigurations.json",
@@ -268,7 +269,7 @@ func TestSendsTheGoldenSnapshotToIngest(t *testing.T) {
 	body := gunzip(t, r.Raw)
 	compareGolden(t, body)
 
-	// AE-3 end to end: nothing secret reaches ingest.
+	// Names only, end to end: nothing secret reaches ingest.
 	for _, forbidden := range []string{
 		fakeKey, "sk-live", "--api-key", "support_assistant", "last-applied", "kubectl.kubernetes.io",
 		"example.com/team", "TOP-SECRET-CA-BUNDLE", "cert-manager.io/inject-ca-from-secret", testKey, "86400",
@@ -476,7 +477,7 @@ func TestGoldenSnapshotHasTheDocumentedShape(t *testing.T) {
 	if err := json.Unmarshal(data, &snap); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"cluster", "observedAt", "reporter", "schema", "sequence", "workloads"}
+	want := []string{"cluster", "observedAt", "reporter", "schema", "sequence", "services", "workloads"}
 	if len(snap) != len(want) {
 		t.Fatalf("golden file has %d top-level fields, want %v", len(snap), want)
 	}

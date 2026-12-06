@@ -52,9 +52,9 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["--config=/conf/config.yaml"]
           env:
-            - name: IMPACT_INGEST_ENDPOINT
+            - name: IMPACT_ENDPOINT
               value: {{ include "cluster-kit.ingestOrigin" . | quote }}
-            - name: IMPACT_INGEST_KEY
+            - name: IMPACT_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ include "cluster-kit.keySecretName" . }}

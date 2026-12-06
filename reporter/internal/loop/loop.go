@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/impact-ai/impact-ai-k8s/reporter/internal/inventory"
-	"github.com/impact-ai/impact-ai-k8s/reporter/internal/sender"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/inventory"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/sender"
 )
 
 // DefaultBuildTimeout bounds how long building one snapshot may take.
@@ -145,6 +145,11 @@ func (r *Reporter) Cycle(ctx context.Context) CycleResult {
 	if enc.Dropped > 0 {
 		log.Warn("the snapshot was cut to the ingest limits (5,000 workloads, 2 MiB gzip)",
 			"workloads", enc.Workloads, "dropped", enc.Dropped, "gzipBytes", len(enc.Body))
+	}
+
+	if enc.ServicesDropped > 0 {
+		log.Warn("the services were cut to the ingest limits (5,000 services, 20 workloads each, 2 MiB gzip)",
+			"services", enc.Services, "dropped", enc.ServicesDropped, "gzipBytes", len(enc.Body))
 	}
 
 	res.Sent = r.Sender.Send(ctx, key, enc.Body)

@@ -1,0 +1,6 @@
+impact.ai setup command (@impactai/setup)
+Copyright 2026 The Impact AI Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It bundles no third-party components: it runs on Node.js's own modules alone.

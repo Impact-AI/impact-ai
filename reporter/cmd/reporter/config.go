@@ -44,9 +44,14 @@ type Config struct {
 	// CoverFields adds the auto-cover marker and the impact.ai/* labels to the snapshot. The chart sets it only when the
 	// cover pod is installed or an install token was used, so a server that does not know the fields never sees them.
 	CoverFields bool
-	Listen      string
-	DryRun      bool
-	ShowVersion bool
+	// Copy runs the copy path: the snapshot says so in its capabilities, with the gateway's replicas, and reports the
+	// exporter settings and the pods switched to the gateway.
+	Copy                bool
+	CopyGatewayReplicas int
+	CopyNetworkCapture  bool
+	Listen              string
+	DryRun              bool
+	ShowVersion         bool
 
 	APIServer             string
 	TokenFile             string
@@ -81,6 +86,31 @@ func splitList(s string) []string {
 	return out
 }
 
+// deprecatedEnv gives each renamed setting its earlier name, still read until 1.0.0 when the new one is not set.
+var deprecatedEnv = map[string]string{
+	"IMPACT_ENDPOINT":       "IMPACT_INGEST_ENDPOINT",
+	"IMPACT_API_KEY_FILE":   "IMPACT_INGEST_KEY_FILE",
+	"IMPACT_API_KEY_SECRET": "IMPACT_KEY_SECRET",
+}
+
+// envNames is a setting's name and then its earlier one, in the order they are read.
+func envNames(name string) []string {
+	if old, ok := deprecatedEnv[name]; ok {
+		return []string{name, old}
+	}
+	return []string{name}
+}
+
+// envOr reads a setting by its name, then by its earlier one, and gives def when neither is set.
+func envOr(getenv func(string) string, name, def string) string {
+	for _, n := range envNames(name) {
+		if v := getenv(n); v != "" {
+			return v
+		}
+	}
+	return def
+}
+
 // ParseConfig reads the flags in args, falling back to the environment.
 func ParseConfig(args []string, getenv func(string) string, stderr io.Writer) (Config, error) {
 	var problems []error
@@ -113,8 +143,8 @@ func ParseConfig(args []string, getenv func(string) string, stderr io.Writer) (C
 	var cfg Config
 	fs := flag.NewFlagSet("reporter", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	endpoint := fs.String("ingest-endpoint", str("IMPACT_INGEST_ENDPOINT"), "base URL of ingest, for example https://ingest.impact.ai (env IMPACT_INGEST_ENDPOINT)")
-	keyFile := fs.String("ingest-key-file", strOr(defaultKeyFile, "IMPACT_INGEST_KEY_FILE"), "file holding the ingest key, read again every cycle (env IMPACT_INGEST_KEY_FILE)")
+	endpoint := fs.String("ingest-endpoint", str(envNames("IMPACT_ENDPOINT")...), "base URL of ingest, for example https://ingest.impact.ai (env IMPACT_ENDPOINT)")
+	keyFile := fs.String("ingest-key-file", strOr(defaultKeyFile, envNames("IMPACT_API_KEY_FILE")...), "file holding the ingest key, read again every cycle (env IMPACT_API_KEY_FILE)")
 	interval := fs.String("interval", strOr(defaultInterval.String(), "IMPACT_INTERVAL"), "time between snapshots, at least 5s (env IMPACT_INTERVAL)")
 	clusterName := fs.String("cluster-name", str("IMPACT_CLUSTER_NAME"), "optional cluster name shown next to the cluster ID (env IMPACT_CLUSTER_NAME)")
 	cloudProvider := fs.String("cloud-provider", str("IMPACT_CLOUD_PROVIDER"), "optional cloud the cluster runs in: aws, azure or gcp (env IMPACT_CLOUD_PROVIDER)")
@@ -128,6 +158,9 @@ func ParseConfig(args []string, getenv func(string) string, stderr io.Writer) (C
 	releaseNamespace := fs.String("release-namespace", str("IMPACT_RELEASE_NAMESPACE"), "Helm release namespace; defaults to the own namespace (env IMPACT_RELEASE_NAMESPACE)")
 	injection := fs.String("injection", strOr("enabled", "IMPACT_INJECTION"), "enabled when the chart installed the Operator, disabled otherwise (env IMPACT_INJECTION)")
 	coverFields := fs.Bool("cover-fields", boolean("IMPACT_COVER_FIELDS"), "add the auto-cover marker and the impact.ai/* labels of workloads and namespaces to the snapshot (env IMPACT_COVER_FIELDS)")
+	copyPath := fs.Bool("copy", boolean("IMPACT_COPY"), "report the copy path: capabilities, exporter settings by source and the pods switched to the gateway (env IMPACT_COPY)")
+	copyReplicas := fs.Int("copy-gateway-replicas", 0, "the replicas of the kit's gateway, reported with the capabilities")
+	copyCapture := fs.Bool("copy-network-capture", false, "network capture is installed, reported with the capabilities")
 	listen := fs.String("listen", strOr(defaultListen, "IMPACT_LISTEN"), "address for /healthz and /readyz (env IMPACT_LISTEN)")
 	dryRun := fs.Bool("dry-run", false, "build one snapshot, print it as JSON and exit without sending")
 	showVersion := fs.Bool("version", false, "print the version and exit")
@@ -143,7 +176,7 @@ func ParseConfig(args []string, getenv func(string) string, stderr io.Writer) (C
 	stopTimeout := fs.String("stop-timeout", strOr(defaultStopTimeout.String(), "IMPACT_STOP_TIMEOUT"), "uninstall notice: how long to wait for the pods to exit (env IMPACT_STOP_TIMEOUT)")
 	coverDeployment := fs.String("cover-deployment", str("IMPACT_COVER_DEPLOYMENT"), "uninstall notice: the cover pod's Deployment, scaled to zero beside the reporter (env IMPACT_COVER_DEPLOYMENT)")
 	coverSelector := fs.String("cover-pod-selector", str("IMPACT_COVER_POD_SELECTOR"), "uninstall notice: label selector of the cover pod's pods, which are waited for (env IMPACT_COVER_POD_SELECTOR)")
-	keySecret := fs.String("key-secret", str("IMPACT_KEY_SECRET"), "uninstall notice: the Secret that holds the ingest key, deleted after the notice (env IMPACT_KEY_SECRET)")
+	keySecret := fs.String("key-secret", str(envNames("IMPACT_API_KEY_SECRET")...), "uninstall notice: the Secret that holds the ingest key, deleted after the notice (env IMPACT_API_KEY_SECRET)")
 	noticeTimeout := fs.String("notice-timeout", strOr(defaultNoticeTimeout.String(), "IMPACT_NOTICE_TIMEOUT"), "uninstall notice: total time to build and send the notice, retries included (env IMPACT_NOTICE_TIMEOUT)")
 
 	if err := fs.Parse(args); err != nil {
@@ -167,6 +200,9 @@ func ParseConfig(args []string, getenv func(string) string, stderr io.Writer) (C
 		ReleaseName:           *releaseName,
 		ReleaseNamespace:      *releaseNamespace,
 		CoverFields:           *coverFields,
+		Copy:                  *copyPath,
+		CopyGatewayReplicas:   *copyReplicas,
+		CopyNetworkCapture:    *copyCapture,
 		Listen:                *listen,
 		DryRun:                *dryRun,
 		ShowVersion:           *showVersion,

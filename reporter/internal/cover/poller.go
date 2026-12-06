@@ -41,6 +41,9 @@ type Poller struct {
 	// Interval is the time between polls when all is well; zero means a minute.
 	Interval  time.Duration
 	UserAgent string
+	// Copy asks for the v2 list, which also names the workloads whose traces target is switched to the kit's gateway.
+	// Without it the poller reads v1, the list every kit reads.
+	Copy bool
 	// Client sends the requests. Nil means a client with a 10 second timeout that follows no redirects, so the key
 	// is never sent anywhere else.
 	Client *http.Client
@@ -96,7 +99,13 @@ func (p *Poller) client() *http.Client {
 	}
 }
 
-func (p *Poller) url() string { return strings.TrimRight(p.Endpoint, "/") + Path }
+func (p *Poller) url() string {
+	u := strings.TrimRight(p.Endpoint, "/") + Path
+	if p.Copy {
+		u += "?schema=" + SchemaV2
+	}
+	return u
+}
 
 func (p *Poller) statePath() string { return filepath.Join(p.StateDir, stateFile) }
 
@@ -176,7 +185,12 @@ func (p *Poller) announce(list List) {
 		return
 	}
 	p.logged, p.isLogged = info, true
-	p.log().Info("cover list in use", "version", list.Version, "automatic", list.Automatic, "workloads", p.Store.Info().Workloads)
+	args := []any{"version", list.Version, "automatic", list.Automatic, "workloads", p.Store.Info().Workloads}
+	if list.Skipped > 0 {
+		// Languages only, never the workloads: this kit does not inject them, a newer one may.
+		args = append(args, "skipped", list.Skipped, "skippedLanguages", list.SkippedLanguages)
+	}
+	p.log().Info("cover list in use", args...)
 }
 
 // standDown forgets the list: the key was refused, so nothing is injected until a list can be fetched again.

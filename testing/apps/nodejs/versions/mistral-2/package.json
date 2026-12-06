@@ -1,0 +1,8 @@
+{
+  "name": "fixture-mistral-2",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@mistralai/mistralai": "2.7.0"
+  }
+}

@@ -65,10 +65,30 @@ def test_no_cells_is_an_error_that_says_what_to_run(tmp_path):
         qualify_nodejs.assemble(tmp_path / "empty")
 
 
-def test_two_cells_for_one_place_in_the_matrix_are_refused(tmp_path):
+def test_two_cells_for_one_version_in_one_place_in_the_matrix_are_refused(tmp_path):
     directory = write(tmp_path / "cells", [cell(22, "cjs", "openai", 5), cell(22, "cjs", "openai", 5, traced=False)])
     with pytest.raises(SystemExit, match="two cells"):
         qualify_nodejs.assemble(directory)
+
+
+def test_the_oldest_and_the_newest_of_one_major_version_are_one_cell_that_traces_only_if_both_do(tmp_path):
+    old = {**cell(22, "esm", "bedrock", 3), "version": "3.700.0"}
+    new = {**cell(22, "esm", "bedrock", 3), "version": "3.1178.0"}
+    merged = qualify_nodejs.assemble(write(tmp_path / "both", [new, old]))["cells"]
+    assert merged == [new], "the newest version names the cell (3.1178.0 is newer than 3.700.0)"
+    broken = {**old, "traced": False}
+    merged = qualify_nodejs.assemble(write(tmp_path / "one", [new, broken]))["cells"]
+    assert [(c["version"], c["started"], c["traced"]) for c in merged] == [("3.1178.0", True, False)]
+    stopped = {**old, "started": False, "traced": False}
+    merged = qualify_nodejs.assemble(write(tmp_path / "start", [stopped, new]))["cells"]
+    assert [(c["started"], c["traced"]) for c in merged] == [(False, False)]
+
+
+def test_the_oldest_and_the_newest_of_a_major_version_run_on_the_same_payload_tree(tmp_path):
+    old = {**cell(22, "esm", "bedrock", 3, tree="other"), "version": "3.700.0"}
+    new = {**cell(22, "esm", "bedrock", 3), "version": "3.1178.0"}
+    with pytest.raises(SystemExit, match="trees"):
+        qualify_nodejs.assemble(write(tmp_path / "cells", [old, new]))
 
 
 def test_a_cell_with_other_fields_than_the_schema_is_refused(tmp_path):

@@ -5,10 +5,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const frameworks = require('../../src/impact/frameworks');
 
-// The monorepo's grammar for an entry (capabilities/traces/go/seen.go): a name, and a version after one space.
+// The impact.ai service's grammar for an entry: a name, and a version after one space.
 const ENTRY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}( [A-Za-z0-9][A-Za-z0-9._+!-]{0,63})?$/;
 
-test('every catalogued library has a label the monorepo accepts', () => {
+test('every catalogued library has a label the impact.ai service accepts', () => {
   for (const name of Object.keys(frameworks.CATALOG)) {
     assert.match(frameworks.label(name, '1.2.3'), ENTRY, name);
     assert.match(frameworks.label(name, null), ENTRY, name);
@@ -75,6 +75,13 @@ for (const [name, version, outside] of [
   test(name + ' ' + version + (outside ? ' is outside' : ' is inside') + ' the range this image traces', () => {
     const why = frameworks.outsideRange(name, version);
     assert.equal(Boolean(why), outside, why);
-    if (outside) assert.match(why, new RegExp(name.replace(/[/@]/g, '.') + ' ' + String(version).replace(/\./g, '\\.') + ' installed, supported '));
+    if (outside) assert.ok(why.startsWith(`${name} ${version} installed, supported `), why);
   });
 }
+
+test('Mastra is catalogued as an agent framework and traced from 1.16 to 1', () => {
+  assert.equal(frameworks.CATALOG['@mastra/core'], 'agent');
+  assert.equal(frameworks.outsideRange('@mastra/core', '1.86.0'), '');
+  assert.equal(frameworks.outsideRange('@mastra/core', '1.15.9'), '@mastra/core 1.15.9 installed, supported 1.16 to 1');
+  assert.equal(frameworks.outsideRange('@mastra/core', '2.0.0'), '@mastra/core 2.0.0 installed, supported 1.16 to 1');
+});

@@ -1,0 +1,510 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Known vulnerabilities in the test fixtures of this directory that do not affect what the kit ships, for OSV-Scanner
+# and OpenSSF Scorecard. These fixtures are workloads that run against mock providers in CI; nothing of them is in an
+# image or the chart. Each entry says why it stays, and lapses after six months so that it is looked at again. The ids
+# are GitHub's, which OSV-Scanner matches with their aliases (PYSEC, CVE), so that the dependency review of a pull
+# request allows the same ones: .github/dependency-review-config.yml lists them (chart/tests/test_ci_supply_chain.py).
+
+# requirements-oldest.txt pins the oldest LangGraph, LangChain and langchain-core the image traces, on purpose: their
+# qualification cells prove those versions (python/qualification.json).
+[[IgnoredVulns]]
+id = "GHSA-g48c-2wqr-h844"
+ignoreUntil = 2027-05-14
+reason = "langgraph 0.2.76 in requirements-oldest.txt: the oldest LangGraph the kit traces, a fixture against mock providers"
+
+[[IgnoredVulns]]
+id = "GHSA-wwqv-p2pp-99h5"
+ignoreUntil = 2027-05-14
+reason = "langgraph-checkpoint 2.1.2, a dependency of the oldest LangGraph in requirements-oldest.txt (a fixture)"
+
+[[IgnoredVulns]]
+id = "GHSA-fjqc-hq36-qh5p"
+ignoreUntil = 2027-05-14
+reason = "langgraph-checkpoint 2.1.2, a dependency of the oldest LangGraph in requirements-oldest.txt (a fixture)"
+
+[[IgnoredVulns]]
+id = "GHSA-mhr3-j7m5-c7c9"
+ignoreUntil = 2027-05-14
+reason = "langgraph-checkpoint 2.1.2, a dependency of the oldest LangGraph in requirements-oldest.txt (a fixture)"
+
+[[IgnoredVulns]]
+id = "GHSA-w39p-vh2g-g8g5"
+ignoreUntil = 2027-05-14
+reason = "langgraph-sdk 0.1.74, a dependency of the oldest LangGraph in requirements-oldest.txt (a fixture)"
+
+[[IgnoredVulns]]
+id = "GHSA-fvww-7h3r-vfhp"
+ignoreUntil = 2027-05-14
+reason = "langgraph-sdk 0.1.74, a dependency of the oldest LangGraph in requirements-oldest.txt (a fixture)"
+
+[[IgnoredVulns]]
+id = "GHSA-gr75-jv2w-4656"
+ignoreUntil = 2027-05-14
+reason = "langchain 0.3.30 in requirements-oldest.txt: the oldest LangChain the kit traces, a fixture against mock providers"
+
+[[IgnoredVulns]]
+id = "GHSA-qh6h-p6c9-ff54"
+ignoreUntil = 2027-05-14
+reason = "langchain-core 0.3.86 in requirements-oldest.txt: the oldest langchain-core the kit traces, a fixture against mock providers"
+
+[[IgnoredVulns]]
+id = "GHSA-2g6r-c272-w58r"
+ignoreUntil = 2027-05-14
+reason = "langchain-core 0.3.86 in requirements-oldest.txt: the oldest langchain-core the kit traces, a fixture against mock providers"
+
+[[IgnoredVulns]]
+id = "GHSA-fv5p-p927-qmxr"
+ignoreUntil = 2027-05-14
+reason = "langchain-text-splitters 0.3.11, a dependency of the oldest LangChain in requirements-oldest.txt (a fixture)"
+
+[[IgnoredVulns]]
+id = "GHSA-r7w7-9xr2-qq2r"
+ignoreUntil = 2027-05-14
+reason = "langchain-openai 0.3.35, the oldest LangChain's OpenAI integration in requirements-oldest.txt (a fixture)"
+
+# requirements-otel-arize-ax.txt and requirements-otel-splunk-otel.txt reproduce the OpenTelemetry versions those
+# vendors' distributions install, so that the stand-down beside them is tested as a workload would run them. The image
+# itself carries a fixed opentelemetry-api (python/requirements.lock).
+[[IgnoredVulns]]
+id = "GHSA-mf5v-w3w3-f6cg"
+ignoreUntil = 2027-05-14
+reason = "opentelemetry-api 1.44.0 and 1.45.1 as Arize AX's and Splunk's distributions install them, in stand-down fixtures"
+
+[[IgnoredVulns]]
+id = "GHSA-xcq7-p3pf-p88h"
+ignoreUntil = 2027-05-14
+reason = "opentelemetry-api 1.44.0 as Arize AX's distribution installs it, in a stand-down fixture"
+
+# The Node.js fixtures (nodejs/versions) and three requirements files: what the framework version each fixture qualifies
+# brings, or pins, at a version the advisory's fix does not fit; a fixture named -old or -oldest proves the oldest release
+# the kit traces on purpose. None of them is in an image or the chart.
+[[IgnoredVulns]]
+id = "GHSA-866g-f22w-33x8"
+ignoreUntil = 2027-06-06
+reason = "@ai-sdk/provider-utils 5.0.0 in nodejs/versions/ai-7-old: @ai-sdk/gateway 4.0.0 under ai 7.0.0, the oldest AI SDK 7 the kit traces, pins it; fixed in 5.0.1 (low)"
+
+[[IgnoredVulns]]
+id = "GHSA-r399-636x-v7f6"
+ignoreUntil = 2027-06-06
+reason = "@langchain/core 1.0.0 in nodejs/versions/langchain-1-old: the oldest @langchain/core 1 the kit traces, pinned on purpose; fixed in 1.1.8 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-8988-4f7v-96qf"
+ignoreUntil = 2027-06-06
+reason = "@opentelemetry/core 2.1.0 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the OTLP exporters 0.205.0 that @google/adk 1 takes pin it; fixed in 2.8.0 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-6475-r3vj-m8vf"
+ignoreUntil = 2027-06-06
+reason = "@smithy/config-resolver 3.0.13 in nodejs/versions/bedrock-3-old, nodejs/versions/bedrock-agent-3-old: the oldest Bedrock clients the kit traces (@aws-sdk 3.70x) accept 3.x only; fixed in 4.4.0 (low)"
+
+[[IgnoredVulns]]
+id = "GHSA-vpq2-c234-7xj6"
+ignoreUntil = 2027-06-06
+reason = "@tootallnate/once 1.1.2 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: in the trees of the MSSQL and SQLite adapters @google/adk 1 brings as peers; the fixture uses no database; fixed in 2.0.1 (low)"
+
+[[IgnoredVulns]]
+id = "GHSA-7q85-xj36-vmfc"
+ignoreUntil = 2027-06-06
+reason = "adm-zip 0.5.18 in nodejs/versions/adk-1: a dependency of @google/adk 1.6.0, the newest 1.x; fixed in 0.6.1 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-8238-w5pm-2374"
+ignoreUntil = 2027-06-06
+reason = "adm-zip 0.5.18 in nodejs/versions/adk-1: a dependency of @google/adk 1.6.0, the newest 1.x; fixed in 0.6.1 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-c6fg-446q-cg94"
+ignoreUntil = 2027-06-06
+reason = "adm-zip 0.5.18 in nodejs/versions/adk-1: a dependency of @google/adk 1.6.0, the newest 1.x; fixed in 0.6.1 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-j5f4-cc29-5x44"
+ignoreUntil = 2027-06-06
+reason = "adm-zip 0.5.18 in nodejs/versions/adk-1: a dependency of @google/adk 1.6.0, the newest 1.x; fixed in 0.6.1 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-p634-w6r4-rjp2"
+ignoreUntil = 2027-06-06
+reason = "adm-zip 0.5.18 in nodejs/versions/adk-1: a dependency of @google/adk 1.6.0, the newest 1.x; fixed in 0.6.1 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-rcw4-f5rp-g42v"
+ignoreUntil = 2027-06-06
+reason = "adm-zip 0.5.18 in nodejs/versions/adk-1: a dependency of @google/adk 1.6.0, the newest 1.x; fixed in 0.6.1 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-vwc7-r8mq-g2x9"
+ignoreUntil = 2027-06-06
+reason = "adm-zip 0.5.18 in nodejs/versions/adk-1: a dependency of @google/adk 1.6.0, the newest 1.x; no fixed release (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-xcpc-8h2w-3j85"
+ignoreUntil = 2027-06-06
+reason = "adm-zip 0.5.18 in nodejs/versions/adk-1: a dependency of @google/adk 1.6.0, the newest 1.x; fixed in 0.6.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-82m5-3pcp-hccq"
+ignoreUntil = 2027-06-06
+reason = "agno 2.0.0 in requirements-agno-oldest.txt: the oldest Agno the kit traces, pinned on purpose; no fixed release (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-m4w4-3r8h-jw98"
+ignoreUntil = 2027-06-06
+reason = "agno 2.0.0 in requirements-agno-oldest.txt: the oldest Agno the kit traces, pinned on purpose; fixed in 2.3.24 (critical)"
+
+[[IgnoredVulns]]
+id = "GHSA-vw84-hprm-cxmm"
+ignoreUntil = 2027-06-06
+reason = "agno 2.0.0 in requirements-agno-oldest.txt: the oldest Agno the kit traces, pinned on purpose; fixed in 2.2.2 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-474x-hrwr-fgx4"
+ignoreUntil = 2027-06-06
+reason = "fast-xml-parser 4.4.1 in nodejs/versions/bedrock-3-old, nodejs/versions/bedrock-agent-3-old: @aws-sdk/core 3.696.0, under the oldest Bedrock clients the kit traces, pins it; fixed in 5.12.0 (low)"
+
+[[IgnoredVulns]]
+id = "GHSA-7cfw-w2rf-f3jc"
+ignoreUntil = 2027-06-06
+reason = "fast-xml-parser 4.4.1 in nodejs/versions/bedrock-3-old, nodejs/versions/bedrock-agent-3-old: @aws-sdk/core 3.696.0, under the oldest Bedrock clients the kit traces, pins it; fixed in 5.12.1 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-8gc5-j5rx-235r"
+ignoreUntil = 2027-06-06
+reason = "fast-xml-parser 4.4.1 in nodejs/versions/bedrock-3-old, nodejs/versions/bedrock-agent-3-old: @aws-sdk/core 3.696.0, under the oldest Bedrock clients the kit traces, pins it; fixed in 4.5.5 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-fj3w-jwp8-x2g3"
+ignoreUntil = 2027-06-06
+reason = "fast-xml-parser 4.4.1 in nodejs/versions/bedrock-3-old, nodejs/versions/bedrock-agent-3-old: @aws-sdk/core 3.696.0, under the oldest Bedrock clients the kit traces, pins it; fixed in 4.5.4 (low)"
+
+[[IgnoredVulns]]
+id = "GHSA-gh4j-gqv2-49f6"
+ignoreUntil = 2027-06-06
+reason = "fast-xml-parser 4.4.1 in nodejs/versions/bedrock-3-old, nodejs/versions/bedrock-agent-3-old: @aws-sdk/core 3.696.0, under the oldest Bedrock clients the kit traces, pins it; fixed in 4.5.7 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-jmr7-xgp7-cmfj"
+ignoreUntil = 2027-06-06
+reason = "fast-xml-parser 4.4.1 in nodejs/versions/bedrock-3-old, nodejs/versions/bedrock-agent-3-old: @aws-sdk/core 3.696.0, under the oldest Bedrock clients the kit traces, pins it; fixed in 4.5.4 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-jp2q-39xq-3w4g"
+ignoreUntil = 2027-06-06
+reason = "fast-xml-parser 4.4.1 in nodejs/versions/bedrock-3-old, nodejs/versions/bedrock-agent-3-old: @aws-sdk/core 3.696.0, under the oldest Bedrock clients the kit traces, pins it; fixed in 4.5.5 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-m7jm-9gc2-mpf2"
+ignoreUntil = 2027-06-06
+reason = "fast-xml-parser 4.4.1 in nodejs/versions/bedrock-3-old, nodejs/versions/bedrock-agent-3-old: @aws-sdk/core 3.696.0, under the oldest Bedrock clients the kit traces, pins it; fixed in 4.5.4 (critical)"
+
+[[IgnoredVulns]]
+id = "GHSA-3g3m-2fjr-6pw4"
+ignoreUntil = 2027-06-06
+reason = "glob 10.5.0 in nodejs/versions/adk-2: rimraf 5 under gaxios, which @google/adk 2.5.0 brings, accepts glob 10 only; fixed in 13.0.7 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-06-06
+reason = "glob 10.5.0 in nodejs/versions/adk-2: rimraf 5 under gaxios, which @google/adk 2.5.0 brings, accepts glob 10 only; glob 7.2.3 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 14.0.6 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-rg7c-g689-fr3x"
+ignoreUntil = 2027-06-06
+reason = "google-adk 1.16.0 in requirements-google-adk-oldest.txt: the oldest google-adk the kit traces (1.16, the first with agent steps), pinned on purpose; fixed in 1.28.1 (critical)"
+
+[[IgnoredVulns]]
+id = "GHSA-3644-q5cj-c5c7"
+ignoreUntil = 2027-06-06
+reason = "langsmith 0.3.87 in nodejs/versions/langchain-1-old: @langchain/core 1.0.0, the oldest the kit traces, accepts langsmith 0.3 only; fixed in 0.6.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-fw9q-39r9-c252"
+ignoreUntil = 2027-06-06
+reason = "langsmith 0.3.87 in nodejs/versions/langchain-1-old: @langchain/core 1.0.0, the oldest the kit traces, accepts langsmith 0.3 only; fixed in 0.5.18 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-rr7j-v2q5-chgv"
+ignoreUntil = 2027-06-06
+reason = "langsmith 0.3.87 in nodejs/versions/langchain-1-old: @langchain/core 1.0.0, the oldest the kit traces, accepts langsmith 0.3 only; fixed in 0.5.19 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-v34v-rq6j-cj6p"
+ignoreUntil = 2027-06-06
+reason = "langsmith 0.3.87 in nodejs/versions/langchain-1-old: @langchain/core 1.0.0, the oldest the kit traces, accepts langsmith 0.3 only; fixed in 0.4.6 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-42r5-vhpq-m858"
+ignoreUntil = 2027-06-06
+reason = "mariadb 3.4.5 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: @mikro-orm/mariadb 6.6.19, an adapter @google/adk 1 brings as a peer, pins it, as its newest 6.x (6.6.20) does; the fixture uses no database; fixed in 3.4.6 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-48qf-xh34-q73r"
+ignoreUntil = 2027-06-06
+reason = "mariadb 3.4.5 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: @mikro-orm/mariadb 6.6.19, an adapter @google/adk 1 brings as a peer, pins it, as its newest 6.x (6.6.20) does; the fixture uses no database; fixed in 3.4.7 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-cqhc-2h57-wpxf"
+ignoreUntil = 2027-06-06
+reason = "mariadb 3.4.5 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: @mikro-orm/mariadb 6.6.19, an adapter @google/adk 1 brings as a peer, pins it, as its newest 6.x (6.6.20) does; the fixture uses no database; fixed in 3.4.6 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-cx2f-j9fh-8g68"
+ignoreUntil = 2027-06-06
+reason = "mariadb 3.4.5 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: @mikro-orm/mariadb 6.6.19, an adapter @google/adk 1 brings as a peer, pins it, as its newest 6.x (6.6.20) does; the fixture uses no database; fixed in 3.5.4 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-g5xc-5w98-jfvm"
+ignoreUntil = 2027-06-06
+reason = "mariadb 3.4.5 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: @mikro-orm/mariadb 6.6.19, an adapter @google/adk 1 brings as a peer, pins it, as its newest 6.x (6.6.20) does; the fixture uses no database; fixed in 3.4.6 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-r3rv-jm3r-62q2"
+ignoreUntil = 2027-06-06
+reason = "mariadb 3.4.5 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: @mikro-orm/mariadb 6.6.19, an adapter @google/adk 1 brings as a peer, pins it, as its newest 6.x (6.6.20) does; the fixture uses no database; fixed in 3.4.7 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-v6pj-gxxw-phfw"
+ignoreUntil = 2027-06-06
+reason = "mariadb 3.4.5 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: @mikro-orm/mariadb 6.6.19, an adapter @google/adk 1 brings as a peer, pins it, as its newest 6.x (6.6.20) does; the fixture uses no database; fixed in 3.4.7 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2027-06-06
+reason = "minimatch 10.2.6 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: ts-morph under @mikro-orm/reflection, which @google/adk 1 takes, accepts minimatch 10 only; minimatch 9.0.9 in nodejs/versions/adk-2: glob 10 under gaxios, which @google/adk 2.5.0 brings, accepts minimatch 9 only; fixed in 11.0.8 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+ignoreUntil = 2027-06-06
+reason = "minimatch 10.2.6 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: ts-morph under @mikro-orm/reflection, which @google/adk 1 takes, accepts minimatch 10 only; minimatch 9.0.9 in nodejs/versions/adk-2: glob 10 under gaxios, which @google/adk 2.5.0 brings, accepts minimatch 9 only; fixed in 11.0.1 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-3f6p-5ww8-9rcr"
+ignoreUntil = 2027-06-06
+reason = "mysql2 3.20.0 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: @mikro-orm/mysql 6.6.19, an adapter @google/adk 1 brings as a peer, pins it; the fixture uses no database; fixed in 3.22.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-rgwj-5xj2-c3m3"
+ignoreUntil = 2027-06-06
+reason = "mysql2 3.20.0 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: @mikro-orm/mysql 6.6.19, an adapter @google/adk 1 brings as a peer, pins it; the fixture uses no database; fixed in 3.23.1 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-82w8-qh3p-5jfq"
+ignoreUntil = 2027-06-06
+reason = "starlette 0.52.1 in requirements-google-adk-oldest.txt: google-adk 1.16, the oldest the kit traces, requires starlette below 1.0; fixed in 1.3.1 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-86qp-5c8j-p5mr"
+ignoreUntil = 2027-06-06
+reason = "starlette 0.52.1 in requirements-google-adk-oldest.txt: google-adk 1.16, the oldest the kit traces, requires starlette below 1.0; fixed in 1.0.1 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-jp82-jpqv-5vv3"
+ignoreUntil = 2027-06-06
+reason = "starlette 0.52.1 in requirements-google-adk-oldest.txt: google-adk 1.16, the oldest the kit traces, requires starlette below 1.0; fixed in 1.3.0 (low)"
+
+[[IgnoredVulns]]
+id = "GHSA-wqp7-x3pw-xc5r"
+ignoreUntil = 2027-06-06
+reason = "starlette 0.52.1 in requirements-google-adk-oldest.txt: google-adk 1.16, the oldest the kit traces, requires starlette below 1.0; fixed in 1.1.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-x746-7m8f-x49c"
+ignoreUntil = 2027-06-06
+reason = "starlette 0.52.1 in requirements-google-adk-oldest.txt: google-adk 1.16, the oldest the kit traces, requires starlette below 1.0; fixed in 1.1.0 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-23hp-3jrh-7fpw"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 7.5.19 (critical)"
+
+[[IgnoredVulns]]
+id = "GHSA-25mm-r35j-6hgm"
+ignoreUntil = 2027-06-06
+reason = "tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-34x7-hfp2-rc4v"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 7.5.7 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-3wwj-8j6r-q339"
+ignoreUntil = 2027-06-06
+reason = "tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-4pf9-5fpx-xmr6"
+ignoreUntil = 2027-06-06
+reason = "tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-6wwr-g865-f46r"
+ignoreUntil = 2027-06-06
+reason = "tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-72fp-85cc-g945"
+ignoreUntil = 2027-06-06
+reason = "tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-7c32-79xj-j3jp"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.2 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-83g3-92jg-28cx"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 7.5.8 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-8qq5-rm4j-mr97"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 7.5.3 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-8x88-c5mf-7j5w"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 7.5.18 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-9239-v992-p74f"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-98v3-7xjr-fg83"
+ignoreUntil = 2027-06-06
+reason = "tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-9hmx-4f52-v64x"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-9ppj-qmqm-q256"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 7.5.11 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-ffhw-4r4q-5cwv"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-gvrf-jx37-rjv5"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-gvwx-54wh-qm9j"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 7.5.17 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-hqgx-p3r3-2cfg"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-jmj2-9c5q-vw73"
+ignoreUntil = 2027-06-06
+reason = "tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-mhqm-9wj8-w7r4"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-mpg7-vg3p-wc3m"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-p96f-8xj2-g85p"
+ignoreUntil = 2027-06-06
+reason = "tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-ph3c-p786-j4rp"
+ignoreUntil = 2027-06-06
+reason = "tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 7.5.24 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-qffp-2rhf-9h96"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 7.5.10 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-qv2w-fc3h-pm27"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-r292-9mhp-454m"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 7.5.21 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-r6q2-hw4h-h46w"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 7.5.4 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-rgjp-p5j7-w36x"
+ignoreUntil = 2027-06-06
+reason = "tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-vmf3-w455-68vh"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 7.5.16 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-w8wr-v893-vjvp"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; fixed in 7.5.18 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-wpwg-r92p-fjjh"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-xm6h-2993-3ch9"
+ignoreUntil = 2027-06-06
+reason = "tar 6.2.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: the SQLite driver's build tools, which @google/adk 1 brings as a peer and the image installs without running scripts; tar 7.5.22 in nodejs/versions/openai-agents-0: @openai/agents-core 0.22.0 pins it, as its newest release (0.23.1) does; fixed in 8.0.0 (high)"
+
+[[IgnoredVulns]]
+id = "GHSA-w5hq-g745-h8pq"
+ignoreUntil = 2027-06-06
+reason = "uuid 10.0.0 in nodejs/versions/langchain-1-old: @langchain/core 1.0.0 and langsmith 0.3, of the oldest LangChain the kit traces, accept uuid 10 only; uuid 10.0.0, 9.0.1 in nodejs/versions/langgraph-1-old: @langchain/langgraph 1.0.0 accepts uuid 10 only, and its SDK 1.0.3 uuid 9; uuid 9.0.1 in nodejs/versions/adk-1, nodejs/versions/adk-1-old: Google's API clients under @google/adk 1 (gaxios 6, googleapis-common 7, teeny-request 9) accept uuid 9 only; uuid 9.0.1 in nodejs/versions/adk-2: gaxios 6 under @google/adk 2.5.0 accepts uuid 9 only; uuid 9.0.1 in nodejs/versions/bedrock-3-old, nodejs/versions/bedrock-agent-3-old: @smithy/middleware-retry 3 under the oldest Bedrock clients the kit traces accepts uuid 9 only; uuid 9.0.1 in nodejs/versions/genai-1-old: gaxios 6 under @google/genai 1.0.1 accepts uuid 9 only; fixed in 11.1.1 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-29vq-49wr-vm6x"
+ignoreUntil = 2027-06-06
+reason = "werkzeug 3.1.1 in requirements-semantic-kernel.txt: openapi-core 0.19.5, the newest that semantic-kernel 1.47 accepts (below 0.20), requires werkzeug below 3.1.2; fixed in 3.1.6 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-87hc-h4r5-73f7"
+ignoreUntil = 2027-06-06
+reason = "werkzeug 3.1.1 in requirements-semantic-kernel.txt: openapi-core 0.19.5, the newest that semantic-kernel 1.47 accepts (below 0.20), requires werkzeug below 3.1.2; fixed in 3.1.5 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-g6x2-hccm-hh4m"
+ignoreUntil = 2027-06-06
+reason = "werkzeug 3.1.1 in requirements-semantic-kernel.txt: openapi-core 0.19.5, the newest that semantic-kernel 1.47 accepts (below 0.20), requires werkzeug below 3.1.2; fixed in 3.1.9 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-hgf8-39gv-g3f2"
+ignoreUntil = 2027-06-06
+reason = "werkzeug 3.1.1 in requirements-semantic-kernel.txt: openapi-core 0.19.5, the newest that semantic-kernel 1.47 accepts (below 0.20), requires werkzeug below 3.1.2; fixed in 3.1.4 (moderate)"
+
+[[IgnoredVulns]]
+id = "GHSA-mrhx-c7xc-m3w5"
+ignoreUntil = 2027-06-06
+reason = "zod 3.25.76 in nodejs/versions/genai-1-old: @google/genai 1.0.1, the oldest Google Gen AI SDK the kit traces, accepts zod 3 only; fixed in 4.6.6 (high)"

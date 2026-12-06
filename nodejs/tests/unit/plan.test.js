@@ -62,3 +62,35 @@ test('what was skipped is written as name: reason, in order, with the extras', (
   );
   assert.equal(plan.skippedText(decide({ openai: '6.0.0' })), '');
 });
+
+test('Mastra is traced through @mastra/observability, and says so when that package is missing', () => {
+  const both = decide({ '@mastra/core': '1.86.0', '@mastra/observability': '1.24.3' });
+  assert.equal(both['@mastra/core'].action, 'trace');
+  const alone = decide({ '@mastra/core': '1.86.0' });
+  assert.equal(alone['@mastra/core'].action, 'skip');
+  assert.equal(alone['@mastra/core'].unused, true);
+  assert.equal(alone['@mastra/core'].why, '@mastra/observability is not installed, so @mastra/core makes no spans to take');
+  assert.equal(decide({ '@mastra/core': '0.24.9', '@mastra/observability': '1.0.0' })['@mastra/core'].why, '@mastra/core 0.24.9 installed, supported 1.16 to 1');
+  assert.equal(decide({ '@mastra/core': '2.0.0', '@mastra/observability': '2.0.0' })['@mastra/core'].action, 'skip');
+});
+
+test('Mastra as an ES module is traced where the matrix proved it', () => {
+  const table = { cells: [{ node: 22, tree: 'node22', module: 'esm', library: 'mastra', major: 1, version: '1.86.0', traced: true }] };
+  const packages = { '@mastra/core': '1.86.0', '@mastra/observability': '1.24.3' };
+  assert.equal(decide(packages, { moduleSystem: 'esm', table })['@mastra/core'].action, 'trace');
+  assert.match(decide(packages, { moduleSystem: 'esm' })['@mastra/core'].why, /^esm: not proven for Node 22/);
+});
+
+test('MCP is traced in the SDK\'s 1.x series from 1.10', () => {
+  assert.equal(decide({ '@modelcontextprotocol/sdk': '1.10.0' })['@modelcontextprotocol/sdk'].action, 'trace');
+  assert.equal(decide({ '@modelcontextprotocol/sdk': '1.9.0' })['@modelcontextprotocol/sdk'].action, 'skip');
+  assert.equal(decide({ '@modelcontextprotocol/sdk': '2.0.0' })['@modelcontextprotocol/sdk'].action, 'skip');
+});
+
+test('a Mastra application without @mastra/observability does not keep the loader hook from an ES module application', () => {
+  const qualification = require('../../src/impact/qualification');
+  const table = { cells: [{ node: 22, tree: 'node22', module: 'esm', library: 'openai', major: 6, version: '6.1.0', traced: true }] };
+  const decisions = decide({ '@mastra/core': '1.86.0', openai: '6.1.0' }, { moduleSystem: 'esm', table });
+  assert.equal(decisions['@mastra/core'].action, 'skip');
+  assert.equal(qualification.hook(table, 22, {}, decisions, 'node22').register, true);
+});

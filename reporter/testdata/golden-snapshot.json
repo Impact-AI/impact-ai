@@ -15,6 +15,59 @@
   },
   "schema": "impact.inventory.v1",
   "sequence": 1793707200,
+  "services": [
+    {
+      "name": "billing",
+      "namespace": "shop",
+      "workloads": [
+        {
+          "kind": "Deployment",
+          "name": "billing-api"
+        }
+      ]
+    },
+    {
+      "name": "everything",
+      "namespace": "shop",
+      "workloads": [
+        {
+          "kind": "DaemonSet",
+          "name": "log-agent"
+        },
+        {
+          "kind": "Deployment",
+          "name": "idle"
+        },
+        {
+          "kind": "Deployment",
+          "name": "support-assistant"
+        },
+        {
+          "kind": "Deployment",
+          "name": "web"
+        },
+        {
+          "kind": "StatefulSet",
+          "name": "vector-db"
+        }
+      ]
+    },
+    {
+      "name": "odd",
+      "namespace": "shop",
+      "workloads": []
+    },
+    {
+      "name": "search",
+      "namespace": "shop",
+      "workloads": [
+        {
+          "kind": "Deployment",
+          "name": "search-assistant"
+        }
+      ]
+    }
+  ],
   "workloads": [
     {
       "annotations": {},

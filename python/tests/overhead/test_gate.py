@@ -1,13 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""The gate of AE-17, without containers: the budget, the paired median, the re-run, and what the report makes of
+"""The overhead gate, without containers: the budget, the paired median, the re-run, and what the report makes of
 them."""
 
 from __future__ import annotations
 
 import pytest
 
-from gate import GATES, Round, Side, as_record, final, judge, median, needs_rerun, paired_differences
+from gate import (
+    GATES,
+    RUNTIME_GATES,
+    Round,
+    Side,
+    as_record,
+    final,
+    gates_for,
+    judge,
+    median,
+    needs_rerun,
+    paired_differences,
+)
 
 
 def side(cpu=3.0, memory=60.0, start=1.0) -> Side:
@@ -24,6 +36,31 @@ def rnd(extra_cpu=0.5, extra_memory=10.0, extra_start=0.5, *, base_cpu=3.0, base
 
 def test_the_budget_is_the_definitions():
     assert GATES == {"cpu_ms_per_call": (1.5, "ms"), "memory_mib": (40.0, "MiB"), "start_s": (2.0, "s")}
+
+
+def test_the_jvm_and_dotnet_have_a_budget_of_their_own_for_memory_and_start_and_the_cpu_budget_of_every_runtime():
+    assert gates_for("python") == gates_for("node") == GATES
+    assert gates_for("java") == {**GATES, "memory_mib": (64.0, "MiB"), "start_s": (3.0, "s")}
+    assert gates_for("dotnet") == {**GATES, "memory_mib": (64.0, "MiB"), "start_s": (2.0, "s")}
+    assert set(RUNTIME_GATES) == {"java", "dotnet"}
+    assert all(gates_for(runtime)["cpu_ms_per_call"] == (1.5, "ms") for runtime in ("python", "node", *RUNTIME_GATES))
+
+
+@pytest.mark.parametrize(
+    ("runtime", "extra_memory", "extra_start", "ok"),
+    [
+        ("python", 50.0, 1.0, False),  # over Python's +40 MiB
+        ("java", 50.0, 2.5, True),  # within the JVM's +64 MiB and +3 s
+        ("java", 50.0, 3.01, False),
+        ("dotnet", 64.0, 2.0, True),
+        ("dotnet", 64.01, 1.0, False),
+        ("dotnet", 50.0, 2.01, False),
+    ],
+)
+def test_a_runtime_is_judged_by_its_own_budget(runtime, extra_memory, extra_start, ok):
+    verdict = judge([rnd(extra_memory=extra_memory, extra_start=extra_start)] * 3, runtime)
+    assert verdict.ok is ok
+    assert ("+64" in verdict.describe()) == (runtime != "python")
 
 
 def test_a_workload_within_the_budget_passes():

@@ -52,4 +52,4 @@ http
       return send(response, 500, { error: String(error && error.message) });
     }
   })
-  .listen(8000, '0.0.0.0');
+  .listen(Number(process.env.PORT) || 8000, '0.0.0.0');

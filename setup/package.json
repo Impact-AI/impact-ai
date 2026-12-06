@@ -1,0 +1,29 @@
+{
+  "name": "@impactai/setup",
+  "version": "0.0.0-dev",
+  "description": "Connect the application in this folder to impact.ai: sign in, write one ingest key to .env, let your coding agent add the instrumentation, run the application once and see its first trace checked.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "impact-ai-setup": "bin/impact-ai-setup.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Impact-AI/impact-ai.git",
+    "directory": "setup"
+  },
+  "homepage": "https://impact.ai",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  }
+}

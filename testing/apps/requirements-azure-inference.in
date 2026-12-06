@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The Azure AI Inference workload (app_azure_inference.py) on azure-ai-inference 1: FastAPI under uvicorn, Azure's
+# inference client and azure-core's OpenTelemetry plugin, which its tracing needs in the workload's own environment. No
+# other provider SDK, so that a change to this library's pins touches no other library's cells.
+fastapi==0.162.0  # as in requirements.txt
+uvicorn==0.54.0
+azure-ai-inference==1.0.0b9
+azure-core-tracing-opentelemetry==1.0.0b13

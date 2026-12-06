@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Measure the overhead of the injected instrumentation (AE-17) on the real images, in containers.
+"""Measure the overhead of the injected instrumentation on the real images, in containers.
 
 One round, for one combination of runtime and server:
 
@@ -55,6 +55,8 @@ def _load(name: str, path: Path):
 # The environments the Operator injects, as the image tests keep them (one place for each language).
 python_env = _load("overhead_python_env", IMAGE_TESTS / "conftest.py")
 node_env = _load("overhead_node_env", ROOT / "nodejs" / "tests" / "image" / "nodejs_support.py")
+java_env = _load("overhead_java_env", ROOT / "java" / "tests" / "image" / "java_support.py")
+dotnet_env = _load("overhead_dotnet_env", ROOT / "dotnet" / "tests" / "image" / "dotnet_support.py")
 
 WARMUP = int(os.environ.get("OVERHEAD_WARMUP", "100"))
 CALLS = int(os.environ.get("OVERHEAD_CALLS", "300"))
@@ -70,14 +72,42 @@ class Setup:
     """What a combination needs of the kit's images, and how the Operator injects it."""
 
     def __init__(self, combo: Combo):
+        self.combo = combo
+        self.init_mount = None  # where the init container mounts the volume, where it is not where the workload does
         if combo.runtime == "python":
             self.kit = python_env.IMAGE
-            self.workload = python_env.app_image(combo.version)
+            self.workload = python_env.app_image(combo.version, combo.fixture)
             self.mount = python_env.MOUNT
             self.source = "/autoinstrumentation/."
             self.injection = {
                 key: value for key, value in python_env.OPERATOR_ENV.items() if key != "OTEL_BSP_SCHEDULE_DELAY"
             }
+        elif combo.runtime == "java":
+            # The Operator's init container copies the agent to <init mount>/javaagent.jar, and the workload mounts the
+            # same
+            # volume at its own path and loads the agent from there (-javaagent in JAVA_TOOL_OPTIONS).
+            self.kit = java_env.IMAGE
+            self.workload = java_env.genai_image(combo.version, "4")
+            self.init_mount = java_env.INIT_MOUNT
+            self.mount = java_env.MOUNT
+            self.source = "/javaagent.jar"
+            self.injection = {
+                **{
+                    k: v
+                    for k, v in java_env.OPERATOR_ENV.items()
+                    if k not in ("OTEL_BSP_SCHEDULE_DELAY", "OTEL_BLRP_SCHEDULE_DELAY")
+                },
+                "JAVA_TOOL_OPTIONS": java_env.JAVA_TOOL_OPTIONS.strip(),
+            }
+        elif combo.runtime == "dotnet":
+            # The Operator's .NET injection with the chart's Instrumentation env (dotnet_support.kit_env, operator_env),
+            # at
+            # the exporter's production batch delay and without the agent's console log of the proofs.
+            self.kit = dotnet_env.IMAGE
+            self.workload = dotnet_env.app_image(combo.version, "glibc")
+            self.mount = dotnet_env.HOME
+            self.source = "/autoinstrumentation/."
+            self.injection = {}
         else:
             self.kit = node_env.IMAGE
             self.workload = node_env.app_image(combo.version)
@@ -88,6 +118,19 @@ class Setup:
             }
             self.injection["NODE_OPTIONS"] = f"--require {node_env.PRELOAD}"
         self.mock_image = python_env.MOCK_IMAGE
+
+    def injected_env(self, endpoint: str) -> dict[str, str]:
+        """What the Operator adds to the injected workload, with the kit's endpoint."""
+        if self.combo.runtime == "dotnet":
+            spec = {
+                key: value
+                for key, value in dotnet_env.kit_env(endpoint).items()
+                if key not in ("OTEL_BSP_SCHEDULE_DELAY", "OTEL_DOTNET_AUTO_LOGGER", "OTEL_LOG_LEVEL")
+            }
+            injected = dotnet_env.operator_env({"STUB_URL": endpoint}, spec)
+            assert injected is not None
+            return {key: value for key, value in injected.items() if key != "STUB_URL"}
+        return {**self.injection, "IMPACT_OTLP_ENDPOINT": endpoint}
 
     def images(self) -> list[str]:
         return [self.kit, self.workload, self.mock_image]
@@ -201,14 +244,14 @@ def wait_for_probe(container: Container, timeout: float = 120.0) -> None:
     raise AssertionError(f"{container.name} did not answer its probe in {timeout:.0f} s\n{container.logs()[-2000:]}")
 
 
-def drive(container: Container, calls: int) -> None:
-    """`calls` model calls through the workload, one after another on one connection."""
+def drive(container: Container, calls: int, routes: Sequence[str]) -> None:
+    """`calls` model calls through the workload, one after another on one connection, taking its routes in turn."""
     connection = http.client.HTTPConnection("127.0.0.1", container.port, timeout=60)
     body = b'{"prompt": "hi there"}'
     headers = {"Content-Type": "application/json"}
     try:
-        for _ in range(calls):
-            connection.request("POST", "/chat/openai", body, headers)
+        for call in range(calls):
+            connection.request("POST", routes[call % len(routes)], body, headers)
             response = connection.getresponse()
             payload = response.read()
             if response.status != 200:
@@ -219,10 +262,35 @@ def drive(container: Container, calls: int) -> None:
         connection.close()
 
 
+def exported_spans(mock: Mock) -> list[dict]:
+    """The spans that arrived: the Python and Node.js kits send OTLP/JSON, the Java and .NET agents OTLP/HTTP protobuf
+    (identity or gzip), whose attributes are read by name."""
+    import gzip
+
+    from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+
+    from containers import anyvalue
+
+    spans = list(mock.spans())
+    for record in mock.requests("/v1/traces"):
+        if record.get("json"):
+            continue
+        raw = Mock.body(record)
+        if record["headers"].get("Content-Encoding") == "gzip":
+            raw = gzip.decompress(raw)
+        request = ExportTraceServiceRequest()
+        request.ParseFromString(raw)
+        for resource_spans in request.resource_spans:
+            for scope_spans in resource_spans.scope_spans:
+                for span in scope_spans.spans:
+                    spans.append({"name": span.name, "attrs": {a.key: anyvalue(a.value) for a in span.attributes}})
+    return spans
+
+
 def llm_spans(mock: Mock) -> int:
     return sum(
         1
-        for span in mock.spans()
+        for span in exported_spans(mock)
         if span["name"] != "impact.setup" and any(key.startswith(("gen_ai.", "llm.")) for key in span["attrs"])
     )
 
@@ -256,7 +324,7 @@ class Session:
 
     def mock(self) -> Mock:
         container = Container.start(
-            self.setup.mock_image, network=self.network, publish=8080, name=f"i019-mock-{uuid.uuid4().hex[:6]}"
+            self.setup.mock_image, network=self.network, publish=8080, name=f"kit-test-mock-{uuid.uuid4().hex[:6]}"
         )
         self.containers.append(container)
         return Mock(container)
@@ -264,41 +332,20 @@ class Session:
     def copy_payload(self) -> tuple[str, float]:
         """The init container's copy into a fresh volume, as the Operator makes it: the volume and how long the copy
         took."""
-        volume = f"i019-overhead-{uuid.uuid4().hex[:8]}"
+        volume = f"kit-test-overhead-{uuid.uuid4().hex[:8]}"
         self.volumes.append(volume)
         run("volume", "create", volume)
         # A new volume belongs to root and is not writable by the image's user; a Kubernetes emptyDir is (mode 1777).
-        run(
-            "run",
-            "--rm",
-            "--user",
-            "0",
-            "-v",
-            f"{volume}:{self.setup.mount}",
-            self.setup.kit,
-            "chmod",
-            "1777",
-            self.setup.mount,
-        )
+        mount = self.setup.init_mount or self.setup.mount
+        run("run", "--rm", "--user", "0", "-v", f"{volume}:{mount}", self.setup.kit, "chmod", "1777", mount)
         started = time.monotonic()
-        run(
-            "run",
-            "--rm",
-            "-v",
-            f"{volume}:{self.setup.mount}",
-            self.setup.kit,
-            "cp",
-            "-r",
-            self.setup.source,
-            self.setup.mount,
-        )
+        run("run", "--rm", "-v", f"{volume}:{mount}", self.setup.kit, "cp", "-r", self.setup.source, mount)
         return volume, time.monotonic() - started
 
     def start_side(self, mock: Mock, *, injected: bool, volume: str | None, cpu: int | None) -> tuple[Container, float]:
         env = {"STUB_URL": mock.internal_url}
         if injected:
-            env.update(self.setup.injection)
-            env["IMPACT_OTLP_ENDPOINT"] = mock.internal_url
+            env.update(self.setup.injected_env(mock.internal_url))
         extra = ["--cpuset-cpus", str(cpu)] if cpu is not None else []
         if self.combo.directory:
             extra += ["-w", self.combo.directory]
@@ -326,18 +373,19 @@ class Session:
             injected_future = pool.submit(self.start_side, injected_mock, injected=True, volume=volume, cpu=cpus[1])
             (plain, plain_start), (injected, injected_start) = plain_future.result(), injected_future.result()
 
-            self.both(pool, plain, injected, WARMUP)
+            warmup = self.combo.warmup or WARMUP
+            self.both(pool, plain, injected, warmup, self.combo.routes)
             # the warm-up's spans are exported before the window opens, so that their export is not counted in it
-            wait_for_spans(injected_mock, WARMUP)
+            wait_for_spans(injected_mock, warmup)
             before = {c.name: read_cgroup(c) for c in (plain, injected)}
-            self.both(pool, plain, injected, CALLS)
+            self.both(pool, plain, injected, CALLS, self.combo.routes)
             # the injected side's spans go out in the exporter's batches: wait until all of them have, so that their
             # CPU is in
-            wait_for_spans(injected_mock, WARMUP + CALLS)
+            wait_for_spans(injected_mock, warmup + CALLS)
             after = {c.name: read_cgroup(c) for c in (plain, injected)}
             settled = settle((plain, injected), self.combo.settle) if self.combo.settle else {}
-        assert llm_spans(injected_mock) >= WARMUP + CALLS, (
-            f"{self.combo.id}: {llm_spans(injected_mock)} of {WARMUP + CALLS} model-call spans arrived\n"
+        assert llm_spans(injected_mock) >= warmup + CALLS, (
+            f"{self.combo.id}: {llm_spans(injected_mock)} of {warmup + CALLS} model-call spans arrived\n"
             f"{injected.logs()[-2000:]}"
         )
         assert llm_spans(plain_mock) == 0, "the workload without injection sent spans"
@@ -354,18 +402,20 @@ class Session:
             )
 
         measured = gate.Round(plain=side(plain, plain_start), injected=side(injected, injected_start, copy_seconds))
-        for container in (plain, injected, *[c for c in self.containers if c.name.startswith("i019-mock-")]):
+        for container in (plain, injected, *[c for c in self.containers if c.name.startswith("kit-test-mock-")]):
             container.stop()
         run("volume", "rm", "-f", volume, check=False)
         return measured
 
     @staticmethod
-    def both(pool: ThreadPoolExecutor, plain: Container, injected: Container, calls: int) -> None:
+    def both(
+        pool: ThreadPoolExecutor, plain: Container, injected: Container, calls: int, routes: Sequence[str]
+    ) -> None:
         errors: list[BaseException] = []
 
         def work(container: Container) -> None:
             try:
-                drive(container, calls)
+                drive(container, calls, routes)
             except BaseException as error:  # noqa: BLE001 - re-raised below, on the caller's thread
                 errors.append(error)
 

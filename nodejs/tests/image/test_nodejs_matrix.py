@@ -1,13 +1,22 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""The qualification matrix of the Node.js image (AE-20): Node 22, 24 and 26, as CommonJS and as ES modules, with
-OpenAI's SDK in versions 4 to 7 and Anthropic's from 0.134, against the mock providers.
+"""The qualification matrix of the Node.js image: Node 22, 24 and 26, as CommonJS and as ES modules, with the SDKs of
+OpenAI (4 to 7), Anthropic (from 0.134), Amazon Bedrock Runtime and Agent Runtime, LangChain.js and LangGraph.js, the
+Vercel AI SDK 7, the OpenAI Agents SDK, Google's Gen AI SDK and Agent Development Kit and Mistral's, each in the
+oldest and
+the newest series the image traces, against the mock providers.
 
-Every cell runs a fixture workload with the payload injected and asks: did the workload start, and did one model call
-arrive as exactly one span with its content? nodejs/qualification.json holds the answers. This test holds them to it:
-when a cell changes (a new version of a library, a different Node) it fails and says to run `make qualify`, which runs
-the matrix again and writes the file. ES modules run with IMPACT_NODEJS_ESM=on here, so that the matrix finds what
-works; whether the preload uses the answers is the next test's business.
+Every cell runs a fixture workload with the payload injected and asks: did the workload start, and did each model call
+arrive as the spans it makes, with its content? (nodejs/tests/image/matrix_cells.py says which and measures it; the
+local
+runner scripts/qualify_nodejs_local.py asks the same of the same fixtures without containers.)
+nodejs/qualification.json holds the answers. This test holds them to it: when a cell changes (a new version of a
+library,
+a different Node) it fails and says to run `make qualify`, which runs the matrix again and writes the file. A major
+version
+with a fixture for its oldest and one for its newest release is one cell of the file, carrying the newest version, and
+traced only where both are. ES modules run with IMPACT_NODEJS_ESM=on here, so that the matrix finds what works; whether
+the preload uses the answers is the next test's business.
 """
 
 from __future__ import annotations
@@ -18,38 +27,28 @@ import os
 from pathlib import Path
 
 import pytest
+from matrix_cells import MODULES, VARIANTS, measure
 
-from containers import wait_until
 from nodejs_support import (
     IMAGE,
     NODES,
     QUALIFICATION,
     app_image,
-    ask,
-    has_content,
     require_images,
     run,
-    settle,
-    setup_reports,
-    wait_ready,
 )
 
-LIBRARIES = {
-    "openai-4": ("openai", "openai"),
-    "openai-5": ("openai", "openai"),
-    "openai-6": ("openai", "openai"),
-    "openai-7": ("openai", "openai"),
-    "anthropic-0": ("anthropic", "@anthropic-ai/sdk"),
-    "anthropic-1": ("anthropic", "@anthropic-ai/sdk"),
-}
-MODULES = ["cjs", "esm"]
-CELLS = [(node, module, variant) for node in NODES for module in MODULES for variant in LIBRARIES]
+CELLS = [(node, module, variant) for node in NODES for module in MODULES for variant in VARIANTS]
 WRITE_TO = os.environ.get("QUALIFY_DIR")
+
+
+def version_key(version: str) -> tuple:
+    return tuple(int(part) if part.isdigit() else 0 for part in version.replace("-", ".").split("."))
 
 
 @functools.cache
 def installed(node: str, variant: str) -> str:
-    package = LIBRARIES[variant][1]
+    package = VARIANTS[variant].package
     out = run(
         "run",
         "--rm",
@@ -62,41 +61,12 @@ def installed(node: str, variant: str) -> str:
     return out.strip()
 
 
-def measure(start_app, mock, node: str, module: str, variant: str) -> dict:
-    """One cell: did the workload start, and did one model call arrive as exactly one span with its content?"""
-    library, _ = LIBRARIES[variant]
-    extension = "mjs" if module == "esm" else "cjs"
-    result = {
-        "node": int(node),
-        "tree": None,
-        "module": module,
-        "library": library,
-        "major": int(installed(node, variant).split(".")[0]),
-        "version": installed(node, variant),
-        "started": False,
-        "traced": False,
-    }
-    app = start_app(
-        node, ["node", f"{library}.{extension}"], directory=f"/apps/{variant}", env={"IMPACT_NODEJS_ESM": "on"}
-    )
-    try:
-        wait_ready(app, timeout=40)
-        status, _ = ask(app, library)
-        result["started"] = status == 200
-        if result["started"]:
-            spans = settle(mock, 1, timeout=15)
-            reports = setup_reports(mock)
-            result["traced"] = len(spans) == 1 and has_content(spans[0]) and bool(reports)
-    except AssertionError:
-        pass  # the application did not start, or no span came
-    # the report is made before the application loads: it says which tree this Node uses, even when the application
-    # broke
-    try:
-        wait_until(lambda: setup_reports(mock), timeout=5, message="the setup report")
-        result["tree"] = setup_reports(mock)[0]["attrs"].get("impact.setup.node.tree")
-    except AssertionError:
-        pass
-    return result
+def shape(cell: dict) -> dict:
+    """What a cell says. The tree is the one the setup report names, which reaches the mock before the application
+    breaks only on some Node.js releases (a workload that breaks while it loads, as OpenAI's SDK 4 does as an ES
+    module):
+    of a cell that is not traced it is not part of the answer."""
+    return cell if cell["traced"] else {**cell, "tree": None}
 
 
 def key(cell: dict) -> tuple:
@@ -108,15 +78,30 @@ def key(cell: dict) -> tuple:
 @pytest.mark.parametrize(("node", "module", "variant"), CELLS, ids=[f"node{n}-{m}-{v}" for n, m, v in CELLS])
 def test_the_cell_is_what_the_qualification_says(start_app, mock, node, module, variant):
     require_images(IMAGE, app_image(node))
-    result = measure(start_app, mock, node, module, variant)
+
+    def start(command, directory, env):
+        return start_app(node, command, directory=directory, env=env)
+
+    result = measure(start, mock, node, module, variant, installed(node, variant))
     if WRITE_TO:
         Path(WRITE_TO).mkdir(parents=True, exist_ok=True)
         (Path(WRITE_TO) / f"node{node}-{module}-{variant}.json").write_text(json.dumps(result, indent=2) + "\n")
         return
     committed = {key(c): c for c in json.loads(QUALIFICATION.read_text())["cells"]}
     assert key(result) in committed, f"no cell for {key(result)} in nodejs/qualification.json: run `make qualify`"
-    assert result == committed[key(result)], (
-        f"the cell changed: run `make qualify`\n  now:       {result}\n  committed: {committed[key(result)]}"
+    cell = committed[key(result)]
+    if result["version"] == cell["version"]:
+        assert shape(result) == shape(cell), (
+            f"the cell changed: run `make qualify`\n  now:       {result}\n  committed: {cell}"
+        )
+        return
+    # the oldest release of a major version: the cell carries the newest, and traces only where this one does too
+    assert version_key(result["version"]) < version_key(cell["version"]), (result, cell)
+    assert {k: v for k, v in shape(result).items() if k not in {"version", "started", "traced"}} == {
+        k: v for k, v in shape(cell).items() if k not in {"version", "started", "traced"}
+    }
+    assert result["started"] >= cell["started"] and result["traced"] >= cell["traced"], (
+        f"the cell changed: run `make qualify`\n  now:       {result}\n  committed: {cell}"
     )
 
 
@@ -125,7 +110,7 @@ def test_the_cell_is_what_the_qualification_says(start_app, mock, node, module, 
 def test_the_qualification_holds_every_cell_of_the_matrix_and_nothing_else():
     table = json.loads(QUALIFICATION.read_text())
     assert table["schema"] == "impact.nodejs.qualification.v1"
-    expected = {(int(n), m, LIBRARIES[v][0], int(installed(n, v).split(".")[0])) for n, m, v in CELLS}
+    expected = {(int(n), m, VARIANTS[v].library, int(installed(n, v).split(".")[0])) for n, m, v in CELLS}
     assert {key(c) for c in table["cells"]} == expected
     assert table["cells"] == sorted(table["cells"], key=key), "written sorted, so that a change shows as a small diff"
 
@@ -133,8 +118,9 @@ def test_the_qualification_holds_every_cell_of_the_matrix_and_nothing_else():
 @pytest.mark.nodejs
 @pytest.mark.matrix
 def test_commonjs_is_traced_everywhere_the_matrix_ran():
-    """AE-20's first claim: an uninstrumented Node.js workload, Node 22.15 or later, CommonJS, OpenAI or Anthropic:
-    covered."""
+    """The first claim of Node.js coverage: an uninstrumented Node.js workload, Node 22.15 or later, CommonJS, with a
+    library
+    of the matrix: covered."""
     table = json.loads(QUALIFICATION.read_text())
     failing = [c for c in table["cells"] if c["module"] == "cjs" and not (c["started"] and c["traced"])]
     assert failing == []

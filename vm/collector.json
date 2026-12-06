@@ -1,0 +1,9 @@
+{
+  "description": "The collector binary of the host package: the core distribution of the OpenTelemetry Collector, at the version the chart's gateway runs (images.collector), from its GitHub release, by the SHA-256 of each archive (the release's own digests). A new version comes with a change here and in the chart.",
+  "version": "0.164.0",
+  "url": "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v{version}/otelcol_{version}_linux_{arch}.tar.gz",
+  "sha256": {
+    "amd64": "5db7cf88c2e73a7fdce02b5fa967fcd5dc73bab00b871d947481918dc5093861",
+    "arm64": "5214414828cc6b72d8738c947839e3b9652693222a23006d529bfea96b03e639"
+  }
+}

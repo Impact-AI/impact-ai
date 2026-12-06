@@ -62,7 +62,7 @@ def rows(group: str, resources: list[str], verbs: list[str], names=()) -> set[tu
 READ_ONLY = ["get", "list", "watch"]
 REPORTER = (
     rows("", ["namespaces"], ["get", "list"])
-    | rows("", ["nodes", "pods"], ["list"])
+    | rows("", ["nodes", "pods", "services"], ["list"])
     | rows("apps", ["deployments", "statefulsets", "daemonsets"], ["list"])
     | rows("batch", ["cronjobs", "jobs"], ["list"])
     | rows("admissionregistration.k8s.io", ["mutatingwebhookconfigurations"], ["list"])

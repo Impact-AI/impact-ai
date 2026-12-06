@@ -16,13 +16,15 @@ import (
 //	                   off the pods the cover pod marked, delete the key Secret
 //	internal/exchange  the install hook: the key goes into the Secret Helm made (a patch; it makes and deletes none)
 //	internal/kubesecret  how both reach Secrets
+//	internal/copyroutes  Copy to impact.ai: the one Secret of routes that the cover pod adds routes to and the gateway
+//	                     reads; its role names that Secret alone
 //
-// The reporter's loop and the cover pod have no write at all. internal/notice/readonly_test.go keeps MergePatch where it
+// The reporter's loop has no write at all, and the cover pod's only write is that one Secret. internal/notice/readonly_test.go keeps MergePatch where it
 // is; this test keeps the Secret writes where they are.
 func TestSecretsAreWrittenOnlyByTheTwoHooks(t *testing.T) {
 	root := filepath.Join("..", "..")
 	allowed := map[string]bool{
-		"internal/kubesecret": true, "internal/exchange": true, "internal/notice": true,
+		"internal/kubesecret": true, "internal/exchange": true, "internal/notice": true, "internal/copyroutes": true,
 		"cmd/reporter": true, // wires the hooks
 	}
 	var importers []string
@@ -51,7 +53,7 @@ func TestSecretsAreWrittenOnlyByTheTwoHooks(t *testing.T) {
 	}
 	for _, dir := range importers {
 		if !allowed[dir] {
-			t.Errorf("%s imports kubesecret; only the install and uninstall hooks may write Secrets", dir)
+			t.Errorf("%s imports kubesecret; only the install and uninstall hooks and the copy routes may write Secrets", dir)
 		}
 	}
 }

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/impact-ai/impact-ai-k8s/reporter/internal/injector"
-	"github.com/impact-ai/impact-ai-k8s/reporter/internal/kube"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/injector"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/kube"
 )
 
 const (
@@ -62,11 +62,36 @@ type Options struct {
 	InjectionDisabled bool
 	// CoverFields adds the auto-cover marker and the impact.ai/* labels (workload and namespace) to the snapshot.
 	CoverFields bool
+	// Copy, when set, reports what Copy to impact.ai needs: the kit's capabilities, each container's exporter settings by
+	// source, and how many pods of a workload point at the kit's gateway.
+	Copy *CopyOptions
 	// Version and Instance describe this reporter in the snapshot.
 	Version  string
 	Instance string
 	Now      func() time.Time
 	Log      *slog.Logger
+}
+
+// CopyOptions are the facts of the copy path the chart knows.
+type CopyOptions struct {
+	// GatewayReplicas is how many replicas the kit's gateway runs.
+	GatewayReplicas int
+	// NetworkCapture says the chart runs network capture.
+	NetworkCapture bool
+}
+
+// CopyMarkerAnnotation is the annotation of a pod the cover pod switched to the gateway (internal/cover.CopyMarker).
+const CopyMarkerAnnotation = "impact.ai/copy"
+
+// capabilities is what a kit with the copy path applies.
+func (o *CopyOptions) capabilities() *Capabilities {
+	return &Capabilities{
+		Languages:       []string{"python", "node", "java", "dotnet"},
+		Modes:           []string{"copy", "relay"},
+		CoverSchemas:    []string{"impact.cover.v1", "impact.cover.v2"},
+		GatewayReplicas: o.GatewayReplicas,
+		NetworkCapture:  o.NetworkCapture,
+	}
 }
 
 // Collector builds snapshots from the Kubernetes API.
@@ -102,6 +127,15 @@ type entry struct {
 	// its live pods waits for.
 	replicaFailure string
 	initWaiting    map[string]bool
+	// copyPods counts the live pods the cover pod switched to the gateway.
+	copyPods int
+}
+
+func (c *Collector) capabilities() *Capabilities {
+	if c.opts.Copy == nil {
+		return nil
+	}
+	return c.opts.Copy.capabilities()
 }
 
 // notePod notes what a live pod of the workload says: which of its containers the Operator injected, when the cover pod
@@ -112,6 +146,9 @@ func (e *entry) notePod(p *kube.Pod) {
 	}
 	if raw, ok := p.Metadata.Annotations[autoCoveredAnnotation]; ok {
 		e.noteCovered(raw)
+	}
+	if _, ok := p.Metadata.Annotations[CopyMarkerAnnotation]; ok {
+		e.copyPods++
 	}
 	for _, status := range p.Status.InitContainerStatuses {
 		if status.Name != injectionInitContainer && status.Name != injectionInitContainerNode {
@@ -184,7 +221,28 @@ func (e *entry) noteCovered(raw string) {
 
 type state struct {
 	workloads map[workloadKey]*entry
-	jobCron   map[nsName]string // Job -> the CronJob that owns it
+	jobCron   map[nsName]string          // Job -> the CronJob that owns it
+	services  map[string][]*serviceEntry // namespace -> its Services that have a selector
+	// servicesUnread is set when listing Services failed: the snapshot then leaves the field out instead of saying
+	// the cluster has none.
+	servicesUnread bool
+}
+
+// serviceEntry is a Service with a selector and the workloads found behind it. The selector is used to compare and is
+// never copied into the snapshot.
+type serviceEntry struct {
+	namespace, name string
+	selector        kube.SelectorLabels
+	workloads       []ServiceWorkload
+}
+
+// matchServices adds the workload to every Service of its namespace whose selector matches the pod template's labels.
+func (s *state) matchServices(ns, kind, name string, labels kube.SelectorLabels) {
+	for _, svc := range s.services[ns] {
+		if svc.selector.Selects(labels) {
+			svc.workloads = append(svc.workloads, ServiceWorkload{Kind: kind, Name: name})
+		}
+	}
 }
 
 func (s *state) addSpec(ns, kind, name string, annotations map[string]string, spec kube.PodSpec, desired, ready int) {
@@ -332,7 +390,22 @@ func (c *Collector) Snapshot(ctx context.Context, sequence int64) (*Snapshot, er
 	terminating, namespaceLabels := c.namespaces(ctx)
 	skip := func(ns string) bool { return !c.filter.Allows(ns) || terminating[ns] }
 
-	st := &state{workloads: map[workloadKey]*entry{}, jobCron: map[nsName]string{}}
+	st := &state{workloads: map[workloadKey]*entry{}, jobCron: map[nsName]string{}, services: map[string][]*serviceEntry{}}
+
+	// Services before the workloads: each workload is matched against them as it is read, so that no label set outlives
+	// its callback. A failure is not fatal; the snapshot then holds no services and says so in the log.
+	err = kube.List(ctx, c.client, "/api/v1/services", pageLimit, func(svc *kube.Service) error {
+		ns := svc.Metadata.Namespace
+		if skip(ns) || len(svc.Spec.Selector) == 0 {
+			return nil
+		}
+		st.services[ns] = append(st.services[ns], &serviceEntry{namespace: ns, name: svc.Metadata.Name, selector: svc.Spec.Selector})
+		return nil
+	})
+	if err != nil {
+		c.opts.Log.Warn("could not read services; the snapshot leaves the services field out", "error", err)
+		st.services, st.servicesUnread = map[string][]*serviceEntry{}, true
+	}
 
 	// Jobs first: pods of a Job map to the CronJob that owns the Job.
 	err = kube.List(ctx, c.client, "/apis/batch/v1/jobs", pageLimit, func(j *kube.Job) error {
@@ -388,6 +461,7 @@ func (c *Collector) Snapshot(ctx context.Context, sequence int64) (*Snapshot, er
 		}
 		st.addTemplate(ns, "Deployment", d.Metadata.Name, d.Metadata, d.Spec.Template, desired, int(d.Status.ReadyReplicas))
 		st.workloads[workloadKey{ns, "Deployment", d.Metadata.Name}].replicaFailure = replicaFailureReason(d.Status.Conditions)
+		st.matchServices(ns, "Deployment", d.Metadata.Name, d.Spec.Template.Metadata.Selectable)
 		return nil
 	})
 	if err != nil {
@@ -404,6 +478,7 @@ func (c *Collector) Snapshot(ctx context.Context, sequence int64) (*Snapshot, er
 			desired = int(*s.Spec.Replicas)
 		}
 		st.addTemplate(ns, "StatefulSet", s.Metadata.Name, s.Metadata, s.Spec.Template, desired, int(s.Status.ReadyReplicas))
+		st.matchServices(ns, "StatefulSet", s.Metadata.Name, s.Spec.Template.Metadata.Selectable)
 		return nil
 	})
 	if err != nil {
@@ -416,6 +491,7 @@ func (c *Collector) Snapshot(ctx context.Context, sequence int64) (*Snapshot, er
 			return nil
 		}
 		st.addTemplate(ns, "DaemonSet", d.Metadata.Name, d.Metadata, d.Spec.Template, int(d.Status.DesiredNumberScheduled), int(d.Status.NumberReady))
+		st.matchServices(ns, "DaemonSet", d.Metadata.Name, d.Spec.Template.Metadata.Selectable)
 		return nil
 	})
 	if err != nil {
@@ -459,6 +535,16 @@ func (c *Collector) Snapshot(ctx context.Context, sequence int64) (*Snapshot, er
 		for i := range e.w.Containers {
 			e.w.Containers[i].Injected.Python = e.injected[e.w.Containers[i].Name]
 		}
+		for i := range e.w.Containers {
+			if c.opts.Copy == nil {
+				e.w.Containers[i].Exporters = nil
+			}
+		}
+		if c.opts.Copy != nil {
+			if why := cantCopy(e.w.Containers); e.copyPods > 0 || why != "" {
+				e.w.Copy = &CopyState{PodsToGateway: e.copyPods, CantCopy: why}
+			}
+		}
 		if c.opts.CoverFields {
 			e.w.AutoCovered = e.covered
 			e.w.Labels = e.labels
@@ -476,15 +562,16 @@ func (c *Collector) Snapshot(ctx context.Context, sequence int64) (*Snapshot, er
 	snap := &Snapshot{
 		Schema:     SchemaV1,
 		Cluster:    cluster,
-		Reporter:   ReporterInfo{Version: c.opts.Version, Instance: c.opts.Instance, Mode: mode},
+		Reporter:   ReporterInfo{Version: c.opts.Version, Instance: c.opts.Instance, Mode: mode, Capabilities: c.capabilities()},
 		ObservedAt: now.UTC().Format(time.RFC3339),
 		Sequence:   sequence,
 		Workloads:  workloads,
+		Services:   st.reportServices(),
 	}
 	if owner != "" {
 		snap.Reporter.ClusterOwner = &owner
 	}
-	log.Debug("snapshot collected", "workloads", len(workloads), "provider", cluster.Provider, "mode", mode, "clusterOwner", owner)
+	log.Debug("snapshot collected", "workloads", len(workloads), "services", len(snap.Services), "provider", cluster.Provider, "mode", mode, "clusterOwner", owner)
 	return snap, nil
 }
 
@@ -541,6 +628,7 @@ func (c *Collector) UninstallNotice(ctx context.Context, sequence int64) (*Snaps
 		ObservedAt: c.opts.Now().UTC().Format(time.RFC3339),
 		Sequence:   sequence,
 		Workloads:  []Workload{},
+		Services:   []Service{},
 	}, nil
 }
 
@@ -589,4 +677,20 @@ func (c *Collector) namespaces(ctx context.Context) (terminating map[string]bool
 		return map[string]bool{}, map[string]map[string]string{}
 	}
 	return terminating, labels
+}
+
+// reportServices turns the Services found into the snapshot's: names only, sorted, each with at most
+// MaxServiceWorkloads workloads. A Service whose selector matches no workload is still reported, with none. It returns nil, so that the field is left
+// out, when the Services could not be read.
+func (s *state) reportServices() []Service {
+	if s.servicesUnread {
+		return nil
+	}
+	out := []Service{}
+	for _, list := range s.services {
+		for _, svc := range list {
+			out = append(out, Service{Namespace: svc.namespace, Name: svc.name, Workloads: svc.workloads})
+		}
+	}
+	return normalizeServices(out)
 }

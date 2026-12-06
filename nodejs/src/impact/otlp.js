@@ -92,12 +92,55 @@ function defaultServiceName(env) {
   for (const key of WORKLOAD_NAME_KEYS) {
     if (attributes[key]) return attributes[key];
   }
-  return null;
+  return env.AWS_LAMBDA_FUNCTION_NAME || null;
+}
+
+// Facts of the platform that the process learns only after it started: a Lambda function's account and ARN arrive with its
+// first invocation (aws-lambda.js). Empty everywhere else.
+const late = {};
+
+/** Add facts that every resource sent from now on carries (see withLate). */
+function remember(attributes) {
+  for (const key of Object.keys(attributes || {})) {
+    if (attributes[key]) late[key] = String(attributes[key]);
+  }
+}
+
+/** The facts learnt after start, as a copy. */
+function lateAttributes() {
+  return Object.assign({}, late);
+}
+
+/**
+ * Where the process runs, as OpenTelemetry's resource conventions name it, beyond what OTEL_RESOURCE_ATTRIBUTES says. On AWS
+ * Lambda: the function's name, version and region from Lambda's own settings, and its account and ARN once its first
+ * invocation named them. Empty elsewhere. Names and identifiers only.
+ */
+function platformAttributes(env) {
+  const name = env.AWS_LAMBDA_FUNCTION_NAME;
+  if (!name) return {};
+  const attributes = { 'cloud.provider': 'aws', 'cloud.platform': 'aws_lambda', 'faas.name': name };
+  const region = env.AWS_REGION || env.AWS_DEFAULT_REGION;
+  if (region) attributes['cloud.region'] = region;
+  if (env.AWS_LAMBDA_FUNCTION_VERSION) attributes['faas.version'] = env.AWS_LAMBDA_FUNCTION_VERSION;
+  return Object.assign(attributes, late);
+}
+
+/** An OTLP resource's attribute list with the facts learnt after start added where it does not carry them yet. */
+function withLate(attributeList) {
+  const keys = Object.keys(late);
+  if (keys.length === 0) return attributeList;
+  const present = new Set(attributeList.map((item) => item.key));
+  const extra = keys.filter((key) => !present.has(key)).map((key) => ({ key, value: { stringValue: late[key] } }));
+  return extra.length ? attributeList.concat(extra) : attributeList;
 }
 
 /** The workload's resource as the OpenTelemetry SDK builds it from OTEL_RESOURCE_ATTRIBUTES and OTEL_SERVICE_NAME. */
 function resourceAttributes(env) {
   const attributes = environmentAttributes(env);
+  for (const [key, value] of Object.entries(platformAttributes(env))) {
+    if (!(key in attributes)) attributes[key] = value;
+  }
   if (env.OTEL_SERVICE_NAME) attributes['service.name'] = env.OTEL_SERVICE_NAME;
   if (!attributes['service.name']) {
     attributes['service.name'] = defaultServiceName(env) || 'unknown_service:node';
@@ -121,7 +164,18 @@ function tracesEndpoint(env) {
   return (general ? general.replace(/\/+$/, '') : 'http://localhost:4318') + '/v1/traces';
 }
 
-/** Standard OTEL_EXPORTER_OTLP_HEADERS, honoured outside the kit only (inside it they are the workload's own). */
+// The ingest key a Lambda function's layer read from the customer's own secret (aws-secret.js). Held here, in this process,
+// and nowhere else: not in the environment, so neither the function nor a process it starts can read it from there.
+let ingestKey = '';
+
+function setIngestKey(key) {
+  ingestKey = key ? String(key) : '';
+}
+
+/**
+ * Standard OTEL_EXPORTER_OTLP_HEADERS, honoured outside the kit only (inside it they are the workload's own). The key a layer
+ * read from the secret the function names is the authorization, and wins over a header of the same name.
+ */
 function exporterHeaders(env) {
   if (inKit(env)) return {};
   const raw = env.OTEL_EXPORTER_OTLP_TRACES_HEADERS || env.OTEL_EXPORTER_OTLP_HEADERS || '';
@@ -130,6 +184,12 @@ function exporterHeaders(env) {
     const at = pair.indexOf('=');
     const key = at < 0 ? '' : pair.slice(0, at).trim();
     if (key) headers[key] = percentDecode(pair.slice(at + 1).trim());
+  }
+  if (ingestKey) {
+    for (const name of Object.keys(headers)) {
+      if (name.toLowerCase() === 'authorization') delete headers[name];
+    }
+    headers.authorization = 'Bearer ' + ingestKey;
   }
   return headers;
 }
@@ -270,10 +330,15 @@ module.exports = {
   keyValues,
   environmentAttributes,
   defaultServiceName,
+  remember,
+  lateAttributes,
+  platformAttributes,
+  withLate,
   resourceAttributes,
   inKit,
   tracesEndpoint,
   exporterHeaders,
+  setIngestKey,
   timeoutMs,
   post,
 };

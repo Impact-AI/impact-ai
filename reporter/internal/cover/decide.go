@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Pod is the part of a pod being created that the decision reads. Annotations and Labels hold every key the pod has
@@ -19,6 +20,8 @@ type Pod struct {
 	Labels      map[string]string
 	Annotations map[string]string
 	Owners      []OwnerRef
+	// Containers hold the exporter settings of each container, for a workload that is copied.
+	Containers []PodContainer
 	// DryRun marks a request that changes nothing: it is answered the same but not announced.
 	DryRun bool
 }
@@ -32,9 +35,13 @@ const (
 	ReasonNotListed  = "not listed"
 	ReasonNoWorkload = "no workload"
 	ReasonRefused    = "patch refused"
+	// ReasonCopied: the pod's exporter setting now points at the gateway. ReasonNotCopied: the workload is listed to
+	// be copied and the pod was left alone, the reason logged.
+	ReasonCopied    = "copied"
+	ReasonNotCopied = "not copied"
 )
 
-// Op is one operation of an RFC 6902 JSON Patch. The cover pod only ever adds.
+// Op is one operation of an RFC 6902 JSON Patch. The cover pod adds, and replaces the value of an exporter setting.
 type Op struct {
 	Op    string `json:"op"`
 	Path  string `json:"path"`
@@ -53,8 +60,10 @@ type Decider struct {
 	Store *Store
 	// Instrumentation is the value of the inject annotation: "<namespace>/<name>" of the Instrumentation resource.
 	Instrumentation string
-	Now             func() time.Time
-	Log             *slog.Logger
+	// Copy switches the workloads of the list's copy entries to the kit's gateway. Nil leaves them alone.
+	Copy *Copier
+	Now  func() time.Time
+	Log  *slog.Logger
 }
 
 func (d *Decider) log() *slog.Logger {
@@ -84,7 +93,10 @@ func optedOut(p Pod) bool {
 // Decide acts only when all of these hold: a list is loaded and automatic coverage is on; the pod does not ask for
 // injection itself (no inject-* annotation); nothing opts it out; the workload it belongs to is in the list. Anything
 // else leaves the pod alone.
-func (d *Decider) Decide(p Pod) Decision {
+func (d *Decider) Decide(p Pod) Decision { return d.DecideContext(context.Background(), p) }
+
+// DecideContext is Decide with the request's context, which bounds the write of a new copy route.
+func (d *Decider) DecideContext(ctx context.Context, p Pod) Decision {
 	if d == nil || d.Store == nil || !d.Store.Active() {
 		return Decision{Reason: ReasonNoList}
 	}
@@ -103,11 +115,17 @@ func (d *Decider) Decide(p Pod) Decision {
 	for _, c := range candidates {
 		e, ok := d.Store.Lookup(p.Namespace, c.Kind, c.Name)
 		if !ok {
+			if copyEntry, listed := d.Store.LookupCopy(p.Namespace, c.Kind, c.Name); listed && d.Copy != nil {
+				if ops := d.Copy.Patch(ctx, p, copyEntry, name(p.Namespace, c)); len(ops) > 0 {
+					return Decision{Ops: ops, Workload: c, Reason: ReasonCopied}
+				}
+				return Decision{Workload: c, Reason: ReasonNotCopied}
+			}
 			continue
 		}
 		ops := d.patch(p, e)
 		if err := ValidatePatch(ops); err != nil {
-			d.log().Error("the cover patch was refused; the pod is admitted untouched", "workload", name(p.Namespace, c), "error", err)
+			d.log().Error("the cover patch was refused; the pod is admitted untouched", "workload", name(p.Namespace, c), "error", oneLine(err.Error()))
 			return Decision{Workload: c, Reason: ReasonRefused}
 		}
 		level := slog.LevelInfo
@@ -120,23 +138,45 @@ func (d *Decider) Decide(p Pod) Decision {
 	return d.left(p, Decision{Reason: ReasonNotListed})
 }
 
-func name(namespace string, w Workload) string { return namespace + "/" + w.Kind + "/" + w.Name }
+// name is how the log names a workload: namespace/kind/name, on one line.
+func name(namespace string, w Workload) string {
+	return oneLine(namespace + "/" + w.Kind + "/" + w.Name)
+}
+
+// oneLine keeps a value taken from an admission request on one line of the log. Mutating admission runs before the API
+// server validates the object, so a request can carry a line break in a name; the reporter logs JSON, which escapes
+// it, and oneLine holds each entry to one line whatever the handler: line breaks first (the form code scanning knows),
+// then every other control character and Unicode's line and paragraph separators.
+func oneLine(value string) string {
+	value = strings.ReplaceAll(strings.ReplaceAll(value, "\n", " "), "\r", " ")
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return ' '
+		}
+		return r
+	}, value)
+}
 
 // left logs why a pod was left alone, with names only.
 func (d *Decider) left(p Pod, dec Decision) Decision {
-	d.log().Debug("pod left alone", "namespace", p.Namespace, "reason", dec.Reason)
+	d.log().Debug("pod left alone", "namespace", oneLine(p.Namespace), "reason", dec.Reason)
 	return dec
 }
 
 type addition struct{ key, value string }
 
 // patch builds the additions for a listed workload: the inject annotation of its language, the container to limit it
-// to and the C library when the entry says so (never over a value the pod already has), the marker, and the marker as
+// to and the C library when the entry says so (Python and .NET) (never over a value the pod already has), the marker, and the marker as
 // a label.
 func (d *Decider) patch(p Pod, e Entry) []Op {
 	inject := InjectPython
-	if e.Lang == "node" {
+	switch e.Lang {
+	case "node":
 		inject = InjectNode
+	case "java":
+		inject = InjectJava
+	case "dotnet":
+		inject = InjectDotnet
 	}
 	adds := []addition{{inject, d.Instrumentation}}
 	if _, has := p.Annotations[ContainerNames]; e.Container != "" && !has {
@@ -144,6 +184,9 @@ func (d *Decider) patch(p Pod, e Entry) []Op {
 	}
 	if _, has := p.Annotations[PythonPlatform]; e.Lang == "python" && e.Musl && !has {
 		adds = append(adds, addition{PythonPlatform, "musl"})
+	}
+	if _, has := p.Annotations[DotnetRuntime]; e.Lang == "dotnet" && e.Musl && !has {
+		adds = append(adds, addition{DotnetRuntime, DotnetMusl})
 	}
 	adds = append(adds, addition{Marker, d.now().UTC().Format(time.RFC3339)})
 
@@ -176,9 +219,15 @@ func escapePointer(key string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
 }
 
-var allowedKeys = []string{InjectPython, InjectNode, ContainerNames, PythonPlatform, Marker}
+var allowedKeys = []string{InjectPython, InjectNode, InjectJava, InjectDotnet, ContainerNames, PythonPlatform, DotnetRuntime, Marker}
 
+// allowedKey says the cover pod may add the annotation. CopyMarker is not in allowedKeys, which the uninstall script
+// strips: a pod switched to the gateway cannot be switched back in place, so the script names such pods and waits for
+// them instead of taking the mark off.
 func allowedKey(key string) bool {
+	if key == CopyMarker {
+		return true
+	}
 	for _, k := range allowedKeys {
 		if k == key {
 			return true
@@ -193,6 +242,12 @@ func allowedKey(key string) bool {
 // that keeps a mistake in it from changing a customer's pod in any other way.
 func ValidatePatch(ops []Op) error {
 	for _, op := range ops {
+		if isCopyOp(op) {
+			if err := validateCopyOp(op); err != nil {
+				return err
+			}
+			continue
+		}
 		if op.Op != "add" {
 			return fmt.Errorf("operation %q is not allowed: only add", op.Op)
 		}
@@ -222,7 +277,7 @@ func ValidatePatch(ops []Op) error {
 			continue
 		}
 		allowed := false
-		for _, key := range allowedKeys {
+		for _, key := range append(allowedKeys[:len(allowedKeys):len(allowedKeys)], CopyMarker) {
 			if op.Path == annotationsPath+"/"+escapePointer(key) {
 				if _, ok := op.Value.(string); !ok {
 					return fmt.Errorf("%s must be added with a string", op.Path)

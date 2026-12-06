@@ -1,0 +1,290 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- /*
+The forward-first gateway of workloads switched to Copy to impact.ai (`reporter forward`). Off by default. Each route
+listens on a port of its own and passes every request to the workload's original target, with the workload's own
+headers, and gives the exporter the target's own answer; what the target accepted is copied, once, to the kit's gateway
+(cluster-kit.gatewayName), which adds the cluster and sends it to impact.ai with the key. This pod never holds the ingest
+key and never calls impact.ai itself.
+
+The original targets can hold a vendor's token, so they are written to one Secret, never to a ConfigMap, and the pod logs
+only the host of a target. A workload is switched by pointing its tracer's address at the route's Service port (for
+Datadog, DD_TRACE_AGENT_URL=http://<release>-forward.<namespace>.svc:<port>); nothing else in the cluster changes.
+*/ -}}
+{{- if .Values.forward.enabled }}
+{{- $forward := .Values.forward }}
+{{- $copy := $forward.copy.enabled }}
+{{- $given := not (empty $forward.existingSecret) }}
+{{- if and $given $forward.routes }}
+{{- fail "forward.existingSecret and forward.routes are two ways to give the routes: use one" }}
+{{- end }}
+{{- if and $copy (or $given $forward.routes) }}
+{{- fail "forward.copy.enabled makes the routes itself, in the Secret it owns: give no forward.routes and no forward.existingSecret" }}
+{{- end }}
+{{- if and $copy (not (include "cluster-kit.coverEnabled" .)) }}
+{{- fail "forward.copy.enabled needs the cover pod, which switches the workloads (cover.enabled, and the Operator)" }}
+{{- end }}
+{{- if and (not $copy) (not $given) (not $forward.routes) }}
+{{- fail "forward.enabled needs the routes: forward.routes, or forward.existingSecret (a Secret with a routes.json) and forward.ports, or forward.copy.enabled" }}
+{{- end }}
+{{- if lt (int $forward.replicas) 2 }}
+{{- fail (printf "forward.replicas is %v: with a workload switched the gateway runs at least two replicas, so that a drain or a rollout restarting them one at a time never leaves the backend without its relay" $forward.replicas) }}
+{{- end }}
+{{- $ports := list }}
+{{- if $copy }}
+{{- $first := int $forward.copy.firstPort }}
+{{- $last := sub (add $first (int $forward.copy.ports)) 1 }}
+{{- if or (gt (int $last) 65535) (and (le $first 8082) (ge (int $last) 8082)) }}
+{{- fail (printf "forward.copy ports %d to %d: want 1024 to 65535, and not 8082, which is the health port" $first (int $last)) }}
+{{- end }}
+{{- range $port := untilStep $first (int (add $last 1)) 1 }}{{ $ports = append $ports (dict "name" (printf "p%d" $port) "port" $port) }}{{ end }}
+{{- else if $given }}
+{{- if not $forward.ports }}
+{{- fail "forward.existingSecret needs forward.ports: the name and port of each route in the Secret, for the Service" }}
+{{- end }}
+{{- range $forward.ports }}{{ $ports = append $ports (dict "name" .name "port" .port) }}{{ end }}
+{{- else }}
+{{- range $index, $route := $forward.routes }}
+{{- if not (and $route.name $route.port $route.protocol $route.target) }}
+{{- fail (printf "forward.routes[%d] needs name, port, protocol and target" $index) }}
+{{- end }}
+{{- if not (has $route.protocol (list "otlp-http" "otlp-grpc" "relay")) }}
+{{- fail (printf "forward.routes[%d].protocol is %q: want otlp-http, otlp-grpc or relay" $index $route.protocol) }}
+{{- end }}
+{{- $ports = append $ports (dict "name" $route.name "port" $route.port) }}
+{{- end }}
+{{- end }}
+{{- $seenPorts := list }}
+{{- $seenNames := list }}
+{{- range $ports }}
+{{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" (toString .name))) (gt (len (toString .name)) 40) }}
+{{- fail (printf "a forward route name is %q: want lower-case letters, digits and '-', at most 40 characters" .name) }}
+{{- end }}
+{{- if or (lt (int .port) 1024) (gt (int .port) 65535) (eq (int .port) 8082) }}
+{{- fail (printf "forward route %s listens on port %v: want 1024 to 65535, and not 8082, which is the health port" .name .port) }}
+{{- end }}
+{{- if or (has (int .port) $seenPorts) (has .name $seenNames) }}
+{{- fail (printf "forward route %s repeats a name or a port" .name) }}
+{{- end }}
+{{- $seenPorts = append $seenPorts (int .port) }}
+{{- $seenNames = append $seenNames .name }}
+{{- end }}
+{{- $secretName := ternary $forward.existingSecret (printf "%s-routes" (include "cluster-kit.forwardName" .)) $given }}
+{{- if $copy }}
+{{- /*
+The one Secret that holds the original targets of the switched workloads, which can hold a vendor's token. The cover pod
+adds a route to it when the first workload that exports to a new backend is switched, and the gateway reads it through
+the API, so an upgrade keeps what the cover pod wrote.
+*/ -}}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $secretName }}
+{{- $routesJson := b64enc "{\"routes\":[]}" }}
+{{- if and $existing $existing.data (index $existing.data "routes.json") }}{{ $routesJson = index $existing.data "routes.json" }}{{ end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secretName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+type: Opaque
+data:
+  routes.json: {{ $routesJson | quote }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "cluster-kit.forwardName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "cluster-kit.forwardName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+rules:
+  # Read the one Secret of routes, to start a route when the cover pod adds it.
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ $secretName | quote }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "cluster-kit.forwardName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "cluster-kit.forwardName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "cluster-kit.forwardName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+{{- end }}
+{{- if and (not $given) (not $copy) }}
+{{- $routes := list }}
+{{- range $forward.routes }}
+{{- $route := dict "name" .name "listen" (printf ":%d" (int .port)) "protocol" .protocol "target" .target }}
+{{- if .base }}{{ $_ := set $route "base" true }}{{ end }}
+{{- if .source }}{{ $_ := set $route "source" .source }}{{ end }}
+{{- if .decode }}{{ $_ := set $route "decode" .decode }}{{ end }}
+{{- $routes = append $routes $route }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secretName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+type: Opaque
+data:
+  routes.json: {{ dict "routes" $routes | toJson | b64enc | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cluster-kit.forwardName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "cluster-kit.selectorLabels" (dict "name" "forward" "root" .) | nindent 4 }}
+  ports:
+    {{- range $ports }}
+    - name: {{ .name | quote }}
+      port: {{ int .port }}
+      targetPort: {{ int .port }}
+    {{- end }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "cluster-kit.forwardName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "cluster-kit.selectorLabels" (dict "name" "forward" "root" .) | nindent 6 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cluster-kit.forwardName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+    {{- include "cluster-kit.selectorLabels" (dict "name" "forward" "root" .) | nindent 4 }}
+spec:
+  replicas: {{ int $forward.replicas }}
+  # Replicas are replaced one at a time and a new one is ready before an old one stops.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "cluster-kit.selectorLabels" (dict "name" "forward" "root" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cluster-kit.labels" . | nindent 8 }}
+        {{- include "cluster-kit.selectorLabels" (dict "name" "forward" "root" .) | nindent 8 }}
+      annotations:
+        {{- if and (not $given) (not $copy) }}
+        # New routes restart the pods; the routes of an existing Secret are read at start, so roll them out after a change.
+        checksum/routes: {{ $forward.routes | toJson | sha256sum | trunc 16 | quote }}
+        {{- end }}
+    spec:
+      {{- if $copy }}
+      # Copy to impact.ai: the gateway reads the one Secret of routes through the API (the role above names it alone).
+      serviceAccountName: {{ include "cluster-kit.forwardName" . }}
+      automountServiceAccountToken: true
+      {{- else }}
+      # The relay calls no Kubernetes API.
+      automountServiceAccountToken: false
+      {{- end }}
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "cluster-kit.selectorLabels" (dict "name" "forward" "root" .) | nindent 14 }}
+      {{- include "cluster-kit.pullSecrets" . | nindent 6 }}
+      {{- include "cluster-kit.podPlacement" . | nindent 6 }}
+      containers:
+        - name: forward
+          image: {{ include "cluster-kit.image" (dict "name" "reporter" "root" .) | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - forward
+            {{- if $copy }}
+            - {{ printf "--routes-secret=%s" $secretName | quote }}
+            - {{ printf "--namespace=%s" .Release.Namespace | quote }}
+            {{- else }}
+            - "--routes-file=/etc/impact-forward/routes.json"
+            {{- end }}
+            # The kit's own gateway, in the cluster: it holds the key and sends to impact.ai, so no key is given here.
+            - {{ printf "--copy-endpoint=http://%s.%s.svc:4318" (include "cluster-kit.gatewayName" .) .Release.Namespace | quote }}
+            - "--health-listen=:8082"
+            - {{ printf "--queue-mib=%d" (int $forward.queueMiB) | quote }}
+          ports:
+            - name: health
+              containerPort: 8082
+            {{- range $index, $port := $ports }}
+            # Container port names are 15 characters at most: the route's name is on the Service.
+            - name: {{ printf "route-%d" $index | quote }}
+              containerPort: {{ int $port.port }}
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            periodSeconds: 10
+          resources:
+            {{- toYaml $forward.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          {{- if not $copy }}
+          volumeMounts:
+            - name: routes
+              mountPath: /etc/impact-forward
+              readOnly: true
+      volumes:
+        - name: routes
+          secret:
+            secretName: {{ $secretName | quote }}
+            items:
+              - key: routes.json
+                path: routes.json
+          {{- end }}
+{{- end }}

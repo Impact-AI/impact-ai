@@ -258,8 +258,11 @@ func keysTheCoverPodMayWrite() []string {
 	return []string{
 		"instrumentation.opentelemetry.io/inject-python",
 		"instrumentation.opentelemetry.io/inject-nodejs",
+		"instrumentation.opentelemetry.io/inject-java",
+		"instrumentation.opentelemetry.io/inject-dotnet",
 		"instrumentation.opentelemetry.io/container-names",
 		"instrumentation.opentelemetry.io/otel-python-platform",
+		"instrumentation.opentelemetry.io/otel-dotnet-auto-runtime",
 		"impact.ai/auto-covered",
 	}
 }
@@ -370,6 +373,7 @@ func TestThePatchHoldsOnlyAllowedPathsAndAddsExactlyTheAnnotationsAndTheMarkerLa
 		{"other annotations", map[string]string{"team": "payments", "kubectl.kubernetes.io/last-applied-configuration": "{\"x\":1}"}},
 		{"container-names set by the customer", map[string]string{"instrumentation.opentelemetry.io/container-names": "sidecar"}},
 		{"platform set by the customer", map[string]string{"instrumentation.opentelemetry.io/otel-python-platform": "glibc"}},
+		{".NET runtime set by the customer", map[string]string{"instrumentation.opentelemetry.io/otel-dotnet-auto-runtime": "linux-x64"}},
 		{"marker from an earlier pod template", map[string]string{"impact.ai/auto-covered": "2026-01-01T00:00:00Z"}},
 		{"opt-out false", map[string]string{"impact.ai/opt-out": "false"}},
 	}
@@ -395,7 +399,7 @@ func TestThePatchHoldsOnlyAllowedPathsAndAddsExactlyTheAnnotationsAndTheMarkerLa
 	}
 	checked, wantChecked := 0, 0
 	for _, kind := range []string{"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"} {
-		for _, language := range []string{"python", "node"} {
+		for _, language := range []string{"python", "node", "java", "dotnet"} {
 			for _, withContainer := range []bool{false, true} {
 				for _, withMusl := range []bool{false, true} {
 					for _, p := range existing {
@@ -439,16 +443,21 @@ func TestThePatchHoldsOnlyAllowedPathsAndAddsExactlyTheAnnotationsAndTheMarkerLa
 								for k, v := range p.annotations {
 									want[k] = v
 								}
-								inject := "instrumentation.opentelemetry.io/inject-python"
-								if language == "node" {
-									inject = "instrumentation.opentelemetry.io/inject-nodejs"
-								}
+								inject := map[string]string{
+									"python": "instrumentation.opentelemetry.io/inject-python",
+									"node":   "instrumentation.opentelemetry.io/inject-nodejs",
+									"java":   "instrumentation.opentelemetry.io/inject-java",
+									"dotnet": "instrumentation.opentelemetry.io/inject-dotnet",
+								}[language]
 								want[inject] = instrumentation
 								if _, had := p.annotations["instrumentation.opentelemetry.io/container-names"]; withContainer && !had {
 									want["instrumentation.opentelemetry.io/container-names"] = "main"
 								}
 								if _, had := p.annotations["instrumentation.opentelemetry.io/otel-python-platform"]; withMusl && language == "python" && !had {
 									want["instrumentation.opentelemetry.io/otel-python-platform"] = "musl"
+								}
+								if _, had := p.annotations["instrumentation.opentelemetry.io/otel-dotnet-auto-runtime"]; withMusl && language == "dotnet" && !had {
+									want["instrumentation.opentelemetry.io/otel-dotnet-auto-runtime"] = "linux-musl-x64"
 								}
 								want["impact.ai/auto-covered"] = marker
 								// And the labels: what the pod had, and the marker label, which the uninstall finds the pod by.
@@ -487,7 +496,7 @@ func TestThePatchHoldsOnlyAllowedPathsAndAddsExactlyTheAnnotationsAndTheMarkerLa
 		}
 	}
 	// 2 labelled variants for a Deployment's pods and 4 for each of the other four kinds.
-	if want := 2 * 2 * 2 * len(existing) * (2 + 4*4); checked != want || wantChecked != want {
+	if want := 4 * 2 * 2 * len(existing) * (2 + 4*4); checked != want || wantChecked != want {
 		t.Errorf("checked %d combinations (%d planned), want %d", checked, wantChecked, want)
 	}
 }

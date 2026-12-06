@@ -32,6 +32,8 @@ function fakePackage(root, name, version, extra) {
   return directory;
 }
 
+const USED_PORTS = new Set();
+
 class Sink {
   /** statuses: the status of each request in turn (200 afterwards); delay: milliseconds before answering. */
   constructor(statuses, delay) {
@@ -55,12 +57,25 @@ class Sink {
     });
   }
 
+  /**
+   * Listen on a port no sink of this process had before: a report a test did not wait for (the package tries again a second
+   * later) goes to the port its sink had, and must not meet the next test's sink there.
+   */
   listen() {
     return new Promise((resolve) => {
-      this.server.listen(0, '127.0.0.1', () => {
-        this.url = 'http://127.0.0.1:' + this.server.address().port;
-        resolve(this);
-      });
+      const attempt = () => {
+        this.server.listen(0, '127.0.0.1', () => {
+          const port = this.server.address().port;
+          if (USED_PORTS.has(port)) {
+            this.server.close(attempt);
+            return;
+          }
+          USED_PORTS.add(port);
+          this.url = 'http://127.0.0.1:' + port;
+          resolve(this);
+        });
+      };
+      attempt();
     });
   }
 

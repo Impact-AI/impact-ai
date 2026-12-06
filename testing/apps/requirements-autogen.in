@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The AutoGen workload (app_autogen.py) on autogen-agentchat and autogen-core 0.7: FastAPI under uvicorn, the agent
+# framework and the OpenAI SDK it calls the model with. No other agent framework, so that a change to this library's pins
+# touches no other library's cells.
+fastapi==0.162.0  # as in requirements.txt
+uvicorn==0.54.0
+autogen-agentchat==0.7.5
+autogen-ext[openai]==0.7.5

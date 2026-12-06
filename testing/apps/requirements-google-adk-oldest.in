@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The Google ADK workload (app_google_adk.py) on google-adk 1, at the oldest release the package traces (1.16, the first with agent steps): FastAPI under
+# uvicorn and Google's SDK it calls Gemini with.
+fastapi==0.136.0  # an older FastAPI: google-adk 1.16 pins opentelemetry-api 1.37, which FastAPI 0.162 does not accept
+uvicorn==0.54.0
+google-adk==1.16.0

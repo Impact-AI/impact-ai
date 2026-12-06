@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/impact-ai/impact-ai-k8s/reporter/internal/kube"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/kube"
 )
 
 const (
@@ -90,6 +90,7 @@ func containerFacts(c kube.Container) Container {
 		image = image[:maxImageLength]
 	}
 	return Container{
+		Exporters:   exporterFacts(c.Env),
 		Name:        c.Name,
 		Image:       image,
 		Executables: executables(c.Command.First),
@@ -130,4 +131,57 @@ func filterAnnotations(in map[string]string) map[string]string {
 		}
 	}
 	return out
+}
+
+// ExporterVariables are the variables whose source is reported, in the order Copy to impact.ai prefers them: the name
+// of the variable and where its value comes from, never the value. internal/cover.CopyVariables holds the same names
+// (a test keeps them the same).
+var ExporterVariables = []string{
+	"DD_TRACE_AGENT_URL", "DD_AGENT_HOST", "TRACELOOP_BASE_URL", "PHOENIX_COLLECTOR_ENDPOINT",
+	"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT",
+}
+
+// exporterFacts says, for each exporter variable a container sets, whether its value is a literal in the pod template or
+// comes from a Secret or a ConfigMap. A variable that comes from a field of the pod is not reported.
+func exporterFacts(env []kube.EnvVar) []Exporter {
+	var out []Exporter
+	for _, name := range ExporterVariables {
+		for _, e := range env {
+			if e.Name != name {
+				continue
+			}
+			switch {
+			case e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil:
+				out = append(out, Exporter{Variable: name, Source: "secretRef"})
+			case e.ValueFrom != nil && e.ValueFrom.ConfigMapKeyRef != nil:
+				out = append(out, Exporter{Variable: name, Source: "configMapRef"})
+			case e.ValueFrom == nil:
+				out = append(out, Exporter{Variable: name, Source: "literal"})
+			}
+			break
+		}
+	}
+	return out
+}
+
+// cantCopy says why Copy to impact.ai cannot switch a workload whose first exporter setting is not a literal address in
+// its pod template, in the contract's names; it is empty when the setting can be switched or the workload has none.
+func cantCopy(containers []Container) string {
+	for _, name := range ExporterVariables {
+		for _, c := range containers {
+			for _, e := range c.Exporters {
+				if e.Variable != name {
+					continue
+				}
+				switch e.Source {
+				case "secretRef":
+					return "secret_ref"
+				case "configMapRef":
+					return "config_map_ref"
+				}
+				return ""
+			}
+		}
+	}
+	return ""
 }

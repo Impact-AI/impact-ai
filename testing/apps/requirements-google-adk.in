@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The Google ADK workload (app_google_adk.py) on google-adk 2: FastAPI under uvicorn, the agent framework and Google's
+# SDK it calls Gemini with. No other agent framework, so that a change to this library's pins touches no other library's
+# cells.
+fastapi==0.162.0  # as in requirements.txt
+uvicorn==0.54.0
+google-adk==2.15.1

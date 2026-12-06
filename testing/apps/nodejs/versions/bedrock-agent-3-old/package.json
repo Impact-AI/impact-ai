@@ -1,0 +1,9 @@
+{
+  "name": "fixture-bedrock-agent-3-old",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@aws-sdk/client-bedrock-agent-runtime": "3.701.0",
+    "@smithy/node-http-handler": "3.1.0"
+  }
+}

@@ -35,6 +35,9 @@ OURS = "impact-ai/impact"
 PYTHON = PREFIX + "inject-python"
 MUSL = PREFIX + "otel-python-platform"
 NODEJS = PREFIX + "inject-nodejs"
+JAVA = PREFIX + "inject-java"
+DOTNET = PREFIX + "inject-dotnet"
+DOTNET_RUNTIME = PREFIX + "otel-dotnet-auto-runtime"
 NAMES = PREFIX + "container-names"
 MARKER = "impact.ai/auto-covered"
 KIT = "app.kubernetes.io/part-of"
@@ -121,12 +124,14 @@ def live(field_selector, pod):
 if command == "get" and rest[0] == "pods":
     positional, flags = flags_of(rest)
     assert positional == ["pods"] and flags.pop("--all-namespaces") is True, rest
-    assert flags.pop("--output").startswith("jsonpath="), rest
+    output = flags.pop("--output")
+    assert output.startswith("jsonpath="), rest
+    between = "/" if "{.metadata.namespace}{'/'}{.metadata.name}" in output else " "  # as the script's jsonpath says
     selector, field_selector = flags.pop("--selector"), flags.pop("--field-selector")
     assert not flags, f"unexpected flags {flags}"
     for pod in state["pods"]:
         if selected(selector, pod["labels"]) and live(field_selector, pod):
-            print(pod["namespace"], pod["name"])
+            print(f"{pod['namespace']}{between}{pod['name']}")
 elif command == "get":
     kind = rest[0]
     assert kind in WORKLOADS, f"unexpected kind {kind}"
@@ -178,7 +183,12 @@ elif command == "delete":
     ]
 else:
     sys.exit(f"unexpected kubectl call: {args}")
-json.dump(state, open(state_path, "w"))
+# The script pipes one call into a loop of others, so a call may read while another writes: the state is replaced whole,
+# never truncated and rewritten, and a reader sees the state before or after a write.
+staged = f"{state_path}.{os.getpid()}"
+with open(staged, "w") as out:
+    json.dump(state, out)
+os.replace(staged, state_path)
 """
 
 FAKE_HELM = """#!/bin/sh
@@ -215,6 +225,9 @@ def cluster() -> list[dict]:
         workload("daemonsets", "ops", "agent-both", **{PYTHON: OURS, NODEJS: OURS}),
         workload("cronjobs", "batch", "nightly-node", **{NODEJS: OURS}),
         workload("cronjobs", "batch", "nightly-py", **{PYTHON: OURS}),
+        workload("deployments", "shop", "jvm", **{JAVA: OURS, "team": "orders"}),
+        workload("statefulsets", "data", "dn", **{DOTNET: OURS, DOTNET_RUNTIME: "linux-musl-x64", "team": "billing"}),
+        workload("cronjobs", "batch", "nightly-jvm", **{JAVA: OURS}),
         # Not the kit's: another injector's Instrumentation, and a workload nobody covered.
         workload("deployments", "shop", "foreign", **{NODEJS: "other/their-instrumentation", "team": "billing"}),
         workload("deployments", "shop", "plain", team="payments"),
@@ -309,7 +322,7 @@ def after(tmp_path):
 # --- the annotations the per-workload commands added ------------------------------------------------------------
 
 
-def test_the_kits_annotations_come_off_every_kind_of_workload_in_both_languages(after):
+def test_the_kits_annotations_come_off_every_kind_of_workload_in_every_language(after):
     left = [(i["kind"], i["name"], k) for i in after.items for k, v in i["annotations"].items() if v == OURS]
     assert left == [], "the kit's injection annotations remain"
     assert not [(i["name"], MUSL) for i in after.items if MUSL in i["annotations"]], "the musl platform remains"
@@ -324,11 +337,13 @@ def test_what_is_not_the_kits_stays_and_is_never_touched(after):
     )
     assert found["py"]["annotations"] == {"team": "support"}
     assert found["node"]["annotations"] == {"team": "search"}
+    assert found["jvm"]["annotations"] == {"team": "orders"}
+    assert found["dn"]["annotations"] == {"team": "billing"}, "the .NET runtime annotation goes with it"
 
 
 def test_a_workload_is_patched_once_for_each_language_it_was_covered_for(after):
     found = by_name(after.items)
-    for name in ("py", "node", "db-node", "agent-py", "nightly-node", "nightly-py"):
+    for name in ("py", "node", "db-node", "agent-py", "nightly-node", "nightly-py", "jvm", "dn", "nightly-jvm"):
         assert found[name]["patches"] == 1, name
     assert found["agent-both"]["patches"] == 2
 
@@ -355,7 +370,9 @@ def test_a_pod_the_cover_pod_did_not_mark_is_never_touched_and_neither_is_a_fini
 
 
 def test_the_pods_are_found_by_the_marker_label_on_the_server_and_never_by_listing_them_all(after):
-    (get,) = after.kubectl("get", "pods")
+    # the first is the check for pods still switched to the gateway, the second finds the marked ones
+    switched, get = after.kubectl("get", "pods")
+    assert switched[switched.index("--selector") + 1] == "impact.ai/copy-switched=true"
     selector = get[get.index("--selector") + 1] if "--selector" in get else get[get.index("-l") + 1]
     assert selector == f"{MARKER}=true"
     fields = get[get.index("--field-selector") + 1]
@@ -371,7 +388,7 @@ def test_the_patch_removes_the_cover_pods_own_marks_and_nothing_that_could_be_th
     (body,) = [json.loads(b) for b in bodies]
     assert body == {
         "metadata": {
-            "annotations": dict.fromkeys((PYTHON, NODEJS, NAMES, MUSL, MARKER)),
+            "annotations": dict.fromkeys((PYTHON, NODEJS, JAVA, DOTNET, NAMES, MUSL, DOTNET_RUNTIME, MARKER)),
             "labels": {MARKER: None},
         }
     }
@@ -388,8 +405,9 @@ def test_a_pod_that_is_gone_before_it_is_patched_does_not_stop_the_uninstall(tmp
 
 def test_the_marks_come_off_right_after_the_release_is_gone_and_before_the_workloads(after):
     calls = after.calls
-    assert calls[0] == ["helm", "uninstall impact-ai --namespace impact-ai --wait"]
-    assert calls[1][:3] == ["kubectl", "get", "pods"], (
+    assert calls[0][:3] == ["kubectl", "get", "pods"] and "impact.ai/copy-switched=true" in calls[0]
+    assert calls[1] == ["helm", "uninstall impact-ai --namespace impact-ai --wait"]
+    assert calls[2][:3] == ["kubectl", "get", "pods"], (
         "the cover pod and its webhook are gone, so nothing is marked meanwhile"
     )
     pod_patches = [i for i, c in enumerate(calls) if "pod" in c and "patch" in c]
@@ -402,10 +420,10 @@ def test_the_marks_come_off_right_after_the_release_is_gone_and_before_the_workl
 
 def test_the_release_goes_first_the_namespace_next_to_last_and_the_cluster_scoped_objects_last(after):
     calls = after.calls
-    assert calls[0] == ["helm", "uninstall impact-ai --namespace impact-ai --wait"]
+    assert calls[1] == ["helm", "uninstall impact-ai --namespace impact-ai --wait"]
     assert calls[-2] == ["kubectl", "delete", "namespace", "impact-ai", "--wait"]
     assert calls[-1][:2] == ["kubectl", "delete"] and calls[-1][2] != "namespace"
-    assert all(call[0] == "kubectl" for call in calls[1:])
+    assert all(call[0] == "kubectl" for call in calls[2:])
 
 
 def test_the_cluster_scoped_objects_of_the_release_are_deleted_by_label_and_no_other(after):
@@ -436,7 +454,7 @@ def test_a_release_and_namespace_of_another_name_are_honoured(tmp_path):
     found = by_name(run.items)
     assert found["node"]["annotations"] == {}
     assert found["elsewhere"]["annotations"] == {NODEJS: OURS}, "the annotation names the namespace of this install"
-    assert run.calls[0] == ["helm", "uninstall kit-a --namespace kit --wait"]
+    assert run.calls[1] == ["helm", "uninstall kit-a --namespace kit --wait"]
     assert [o["name"] for o in run.cluster] == ["impact-ai-kit-uninstall-2"], "only the objects of release kit-a go"
 
 
@@ -444,4 +462,15 @@ def test_a_cluster_where_nothing_was_covered_is_only_uninstalled(tmp_path):
     run = run_script(tmp_path, [workload("deployments", "shop", "plain", team="payments")])
     assert run.items[0]["patches"] == 0
     assert [c for c in run.calls if "patch" in c] == []
-    assert run.calls[0][0] == "helm" and run.calls[-2][:3] == ["kubectl", "delete", "namespace"]
+    assert run.calls[1][0] == "helm" and run.calls[-2][:3] == ["kubectl", "delete", "namespace"]
+
+
+def test_pods_still_switched_to_the_gateway_stop_the_uninstall_before_it_removes_the_gateway(tmp_path):
+    """A switched pod keeps sending to the gateway until it is replaced, and the gateway goes with the release."""
+    switched = pod("shop", "api-1", {}, {"impact.ai/copy-switched": "true"})
+    result = None
+    try:
+        run_script(tmp_path, cluster(), [switched], scoped())
+    except AssertionError as err:
+        result = str(err)
+    assert result and "shop/api-1" in result and "Stop copying" in result

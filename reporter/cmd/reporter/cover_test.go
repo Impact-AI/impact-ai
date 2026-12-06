@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/impact-ai/impact-ai-k8s/reporter/internal/kubetest"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/kubetest"
 )
 
 const coverKey = "impact_test_covercovercovercovercovercovercovercove1"
@@ -118,7 +118,7 @@ func TestCoverHelpAndVersion(t *testing.T) {
 func TestCoverTakesItsSettingsFromTheEnvironmentToo(t *testing.T) {
 	// Everything is set by the environment; the certificate is missing, so the run stops after reading its settings.
 	env := map[string]string{
-		"IMPACT_INGEST_ENDPOINT":     "https://ingest.example.test",
+		"IMPACT_ENDPOINT":            "https://ingest.example.test",
 		"IMPACT_INSTRUMENTATION":     "impact-ai/impact",
 		"IMPACT_COVER_CERT_DIR":      filepath.Join(t.TempDir(), "no-certificates"),
 		"IMPACT_COVER_LISTEN":        "127.0.0.1:0",

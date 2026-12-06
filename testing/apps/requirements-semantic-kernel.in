@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The Semantic Kernel workload (app_semantic_kernel.py) on semantic-kernel 1: FastAPI under uvicorn, the agent framework
+# and the OpenAI SDK it calls the model with. No other agent framework, so that a change to this library's pins touches
+# no other library's cells. The newest release needs a release candidate of azure-ai-agents (1.2.0b6), pinned here.
+fastapi==0.162.0  # as in requirements.txt
+uvicorn==0.54.0
+semantic-kernel==1.47.0
+azure-ai-agents==1.2.0b6
+openai>=3.50,<4

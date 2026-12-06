@@ -7,7 +7,7 @@
 // one is either traced by an instrumentation this image ships or it is not; `untraced` names the ones the image cannot
 // trace (yet), so that Cover your AI can say what is missing rather than show the workload as covered.
 //
-// The wire shape is fixed by the monorepo, which drops an entry that does not fit it: at most 20 entries per list, each
+// The wire shape is fixed by the impact.ai service, which drops an entry that does not fit it: at most 20 entries per list, each
 // "name" or "name version", one space between, a name of letters, digits, dot, underscore and hyphen. npm names with a
 // scope are written without the `@` and with a hyphen for the slash: `@anthropic-ai/sdk` is `anthropic-ai-sdk`.
 
@@ -33,6 +33,7 @@ const CATALOG = {
   '@google/genai': 'provider',
   '@google/generative-ai': 'provider',
   '@aws-sdk/client-bedrock-runtime': 'provider',
+  '@aws-sdk/client-bedrock-agent-runtime': 'provider',
   '@mistralai/mistralai': 'provider',
   'cohere-ai': 'provider',
   'groq-sdk': 'provider',
@@ -45,12 +46,40 @@ const CATALOG = {
 };
 const RANK = { agent: 0, provider: 1 };
 
-// What this image traces, by the npm package it is a library of.
-//   openai      OpenInference's instrumentation of the openai package: 5 to 7 by the current release, 4 by the older one
-//   anthropic   the SDK's own spans, from 0.134.0 on (no module patching: it does not depend on the module system)
+// What this image traces, by the npm package it is a library of. `min` and `below` bound the versions: the oldest and the
+// newest series that have passing cells in nodejs/qualification.json (a release inside the range is traced without waiting
+// for a cell of its own; one outside it starts as it would without the kit, and the setup report says so).
+//   openai                      OpenInference's instrumentation of the openai package: 5 to 7 by the current release, 4 by
+//                               the older one
+//   @anthropic-ai/sdk           the SDK's own spans, from 0.134.0 on (no module patching: it does not depend on the module
+//                               system)
+//   @aws-sdk/client-bedrock-*   OpenInference's Bedrock instrumentations (Converse and InvokeModel, streaming included; the
+//                               agent runtime's InvokeAgent and Retrieve)
+//   @langchain/core             OpenInference's LangChain instrumentation, attached to the callbacks module; LangGraph.js and
+//                               LangChain.js run on those callbacks
+//   @openai/agents              OpenInference's instrumentation, which adds a trace processor to the SDK's own tracing
+//   ai                          the AI SDK's own OpenTelemetry integration (@ai-sdk/otel), registered with the SDK's
+//                               registerTelemetry (AI SDK 7 and later)
+//   @google/genai               a hook of the kit's own (Gemini API and Vertex AI mode): no upstream package makes one
+//   @google/adk                 the library's own spans, made with the global provider, as Anthropic's are
+//   @modelcontextprotocol/sdk   OpenLLMetry's client spans, with OpenInference's trace context across the transport
+//   @mastra/core                an exporter of the kit's own, registered with the application's Mastra observability
+//   @mistralai/mistralai        a hook of the kit's own
 const TRACED = {
   openai: { name: 'openai', min: [4, 0, 0], below: [8, 0, 0], supported: '4 to 7' },
   '@anthropic-ai/sdk': { name: 'anthropic', min: [0, 134, 0], below: null, supported: '0.134.0 or later' },
+  '@aws-sdk/client-bedrock-runtime': { name: 'bedrock', min: [3, 704, 0], below: [4, 0, 0], supported: '3.704.0 to 3' },
+  '@aws-sdk/client-bedrock-agent-runtime': { name: 'bedrock-agent', min: [3, 701, 0], below: [4, 0, 0], supported: '3.701.0 to 3' },
+  '@langchain/core': { name: 'langchain', min: [1, 0, 0], below: [2, 0, 0], supported: '1' },
+  '@langchain/langgraph': { name: 'langgraph', min: [1, 0, 0], below: [2, 0, 0], supported: '1' },
+  langchain: { name: 'langchain', min: [1, 0, 0], below: [2, 0, 0], supported: '1' },
+  '@openai/agents': { name: 'openai-agents', min: [0, 4, 12], below: null, supported: '0.4.12 or later' },
+  ai: { name: 'ai', min: [7, 0, 0], below: [8, 0, 0], supported: '7' },
+  '@google/genai': { name: 'genai', min: [1, 0, 1], below: [4, 0, 0], supported: '1.0.1 to 3' },
+  '@google/adk': { name: 'adk', min: [1, 0, 0], below: [3, 0, 0], supported: '1 to 2' },
+  '@modelcontextprotocol/sdk': { name: 'mcp', min: [1, 10, 0], below: [2, 0, 0], supported: '1.10 to 1' },
+  '@mastra/core': { name: 'mastra', min: [1, 16, 0], below: [2, 0, 0], supported: '1.16 to 1' },
+  '@mistralai/mistralai': { name: 'mistral', min: [1, 0, 1], below: [4, 0, 0], supported: '1.0.1 to 3' },
 };
 
 function isCatalogued(name) {

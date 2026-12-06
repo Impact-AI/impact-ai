@@ -20,7 +20,10 @@ const SchemaV1 = "impact.inventory.v1"
 // Limits of ingest: more than this and it answers 413.
 const (
 	MaxWorkloads = 5000
-	MaxBodyBytes = 2 << 20 // gzip
+	// MaxServices and MaxServiceWorkloads bound the services field: how many Services, and how many workloads for each.
+	MaxServices         = 5000
+	MaxServiceWorkloads = 20
+	MaxBodyBytes        = 2 << 20 // gzip
 )
 
 // Reporter modes.
@@ -40,6 +43,26 @@ type Snapshot struct {
 	ObservedAt string       `json:"observedAt"`
 	Sequence   int64        `json:"sequence"`
 	Workloads  []Workload   `json:"workloads"`
+	// Services are the Kubernetes Services that have a selector, each with the workloads (Deployment, StatefulSet,
+	// DaemonSet) in its namespace whose pod template labels match it. Names only: never the selector, labels, ports or
+	// addresses. It lets impact.ai tell which workload stands behind a host name an application calls.
+	//
+	// nil means the Services could not be read: the field is left out of the body, and impact.ai keeps the Services it
+	// has. An empty, non-nil list means the cluster has none.
+	Services []Service `json:"services,omitzero"`
+}
+
+// Service names a Kubernetes Service and the workloads behind it.
+type Service struct {
+	Namespace string            `json:"namespace"`
+	Name      string            `json:"name"`
+	Workloads []ServiceWorkload `json:"workloads"`
+}
+
+// ServiceWorkload names a workload that a Service selects.
+type ServiceWorkload struct {
+	Kind string `json:"kind"` // Deployment, StatefulSet or DaemonSet
+	Name string `json:"name"`
 }
 
 // Cluster identifies the cluster. UID is the UID of the kube-system namespace.
@@ -66,6 +89,19 @@ type ReporterInfo struct {
 	Mode     string `json:"mode"`
 	// ClusterOwner names the other injector found in the cluster, if any.
 	ClusterOwner *string `json:"clusterOwner"`
+	// Capabilities says what this kit applies, so that impact.ai lists a workload to copy only for a kit that can. Sent
+	// only when the chart runs the copy path.
+	Capabilities *Capabilities `json:"capabilities,omitempty"`
+}
+
+// Capabilities is what the kit can do (contract impact.inventory.v1, reporter.capabilities).
+type Capabilities struct {
+	Languages                []string `json:"languages"`
+	Modes                    []string `json:"modes"`
+	CoverSchemas             []string `json:"coverSchemas"`
+	GatewayReplicas          int      `json:"gatewayReplicas"`
+	NetworkCapture           bool     `json:"networkCapture"`
+	PrivilegedForbiddenNodes int      `json:"privilegedForbiddenNodes"`
 }
 
 // Workload is a top-level owner of pods and the pod template facts about it.
@@ -91,6 +127,15 @@ type Workload struct {
 	NamespaceLabels map[string]string `json:"namespaceLabels,omitempty"`
 	// Stall names why the workload's pods do not start, when they do not. Left out when nothing is wrong.
 	Stall *Stall `json:"stall,omitempty"`
+	// Copy is the copy state of a workload that exports to an address Copy to impact.ai can switch: how many of its pods
+	// point at the gateway, and why the kit cannot switch it when it cannot.
+	Copy *CopyState `json:"copy,omitempty"`
+}
+
+// CopyState is how many of a workload's live pods point at the kit's gateway and, when it cannot be switched, why.
+type CopyState struct {
+	PodsToGateway int    `json:"podsToGateway"`
+	CantCopy      string `json:"cantCopy,omitempty"`
 }
 
 // Stall names why the pods of a workload do not start, and nothing else: two kinds of reason, each a plain name of the
@@ -126,6 +171,15 @@ type Container struct {
 	SecretRefs  []SecretRef  `json:"secretRefs"`
 	EnvFrom     []EnvFromRef `json:"envFrom"`
 	Injected    Injected     `json:"injected"`
+	// Exporters are the container's exporter settings: which variable sets each and where its value comes from, never the
+	// value. Sent only when the chart runs the copy path.
+	Exporters []Exporter `json:"exporters,omitempty"`
+}
+
+// Exporter names an exporter variable of a container and where its value comes from: literal, secretRef or configMapRef.
+type Exporter struct {
+	Variable string `json:"variable"`
+	Source   string `json:"source"`
 }
 
 // SecretRef says which Secret key feeds an environment variable.
@@ -162,4 +216,29 @@ func sortWorkloads(ws []Workload) {
 // identity so the cut is deterministic.
 func byPriority(a, b Workload) int {
 	return cmp.Or(cmp.Compare(b.Pods.Desired, a.Pods.Desired), compareWorkloads(a, b))
+}
+
+func compareServices(a, b Service) int {
+	return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
+}
+
+func compareServiceWorkloads(a, b ServiceWorkload) int {
+	return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
+}
+
+// normalizeServices sorts the Services by namespace and name and their workloads by kind and name, and keeps at most
+// MaxServiceWorkloads workloads of each. It returns a new slice and changes nothing it was given; no field is nil.
+func normalizeServices(in []Service) []Service {
+	out := make([]Service, len(in))
+	for i, s := range in {
+		ws := slices.Clone(s.Workloads)
+		slices.SortFunc(ws, compareServiceWorkloads)
+		ws = slices.CompactFunc(ws, func(a, b ServiceWorkload) bool { return a == b })
+		if len(ws) > MaxServiceWorkloads {
+			ws = ws[:MaxServiceWorkloads]
+		}
+		out[i] = Service{Namespace: s.Namespace, Name: s.Name, Workloads: nonNil(ws)}
+	}
+	slices.SortFunc(out, compareServices)
+	return out
 }

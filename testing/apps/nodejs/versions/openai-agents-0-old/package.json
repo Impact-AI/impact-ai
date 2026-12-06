@@ -1,0 +1,8 @@
+{
+  "name": "fixture-openai-agents-0-old",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@openai/agents": "0.4.12"
+  }
+}

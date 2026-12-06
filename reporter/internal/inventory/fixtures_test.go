@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/impact-ai/impact-ai-k8s/reporter/internal/kube"
-	"github.com/impact-ai/impact-ai-k8s/reporter/internal/kubetest"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/kube"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/kubetest"
 )
 
 // fakeKey is a literal that looks like a provider key. It must never appear in
@@ -28,6 +28,7 @@ const (
 	pathKubeSystem   = "/api/v1/namespaces/kube-system"
 	pathNodes        = "/api/v1/nodes"
 	pathPods         = "/api/v1/pods"
+	pathServices     = "/api/v1/services"
 	pathDeployments  = "/apis/apps/v1/deployments"
 	pathStatefulSets = "/apis/apps/v1/statefulsets"
 	pathDaemonSets   = "/apis/apps/v1/daemonsets"
@@ -50,7 +51,7 @@ func newFake(t *testing.T) *fake {
 	f.srv.Handle(pathVersion, obj{"major": "1", "minor": "31", "gitVersion": "v1.31.2"})
 	f.srv.Handle(pathKubeSystem, obj{"metadata": obj{"name": "kube-system", "uid": "4e5622e7-f420-499c-9662-50af7f8a64b9"}})
 	f.list(pathNamespaces, namespace("kube-system"), namespace("default"), namespace("shop"))
-	for _, p := range []string{pathNodes, pathPods, pathDeployments, pathStatefulSets, pathDaemonSets, pathCronJobs, pathJobs, pathWebhooks} {
+	for _, p := range []string{pathNodes, pathPods, pathServices, pathDeployments, pathStatefulSets, pathDaemonSets, pathCronJobs, pathJobs, pathWebhooks} {
 		f.list(p)
 	}
 	return f

@@ -2,7 +2,7 @@
 'use strict';
 
 // What the image's qualification proved. The matrix of Node 22, 24 and 26 by CommonJS and ES modules by the versions of
-// OpenAI's and Anthropic's SDKs runs against the mock (nodejs/tests/image/test_nodejs_matrix.py) and writes
+// each library the image traces runs against fakes (nodejs/tests/image/test_nodejs_matrix.py) and writes
 // qualification.json beside this package. CommonJS is the supported case and needs no entry. An ES module application is
 // covered only where the matrix has a passing cell for its Node, the payload tree that Node uses (a cell says which one
 // the workload reported), its module system and the library's major version; for everything else the library is reported
@@ -18,7 +18,18 @@ const FORCE = 'IMPACT_NODEJS_ESM';
 // The npm packages whose module the instrumentation patches. An ES module that imports one of them goes through the loader
 // hook, and the matrix found that the hook can break such an application (openai 4's shims must be imported first, and the
 // hook changes the order): the hook is registered only when every patched library the application has is proven.
-const PATCHED_PACKAGES = ['openai'];
+const PATCHED_PACKAGES = [
+  'openai',
+  '@aws-sdk/client-bedrock-runtime',
+  '@aws-sdk/client-bedrock-agent-runtime',
+  '@langchain/core',
+  '@openai/agents',
+  'ai',
+  '@google/genai',
+  '@modelcontextprotocol/sdk',
+  '@mastra/core',
+  '@mistralai/mistralai',
+];
 
 function load(root) {
   try {
@@ -70,12 +81,12 @@ function hookWanted(table, nodeMajor, env, treeName) {
 /**
  * Whether to register the loader hook for this ES module application: it works in this Node, and no patched library the
  * application has is outside what the matrix proved (the hook would wrap its module and might break the application).
- * A library the workload switched off is not patched and does not count. decisions: plan.decide, by npm name.
+ * A library the workload switched off, or whose companion package is missing, is not patched and does not count. decisions: plan.decide, by npm name.
  */
 function hook(table, nodeMajor, env, decisions, treeName) {
   for (const name of PATCHED_PACKAGES) {
     const decision = decisions && decisions[name];
-    if (decision && decision.action === 'skip' && !decision.disabled) {
+    if (decision && decision.action === 'skip' && !decision.disabled && !decision.unused) {
       return { register: false, why: name + ' is not proven as an ES module here' };
     }
   }

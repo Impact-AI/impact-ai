@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Known advisories that name a package of the Node.js payload's trees without being about it, for OSV-Scanner and
+# OpenSSF Scorecard. A stand-in of nodejs/shims takes the name of the package an instrumentation requires while it
+# loads, so an advisory about that package matches the stand-in's version. .github/dependency-review-config.yml
+# allows the same ids (chart/tests/test_ci_supply_chain.py).
+
+[[IgnoredVulns]]
+id = "GHSA-r399-636x-v7f6"
+ignoreUntil = 2027-06-06
+reason = "@langchain/core 0.0.0-impact-shim in node22/package-lock.json is the kit's own stand-in (nodejs/shims/langchain-core: tracers/base only, never the module the application imports), not the LangChain code the advisory is about"

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The MCP workload (app_mcp.py) on mcp 2: FastAPI under uvicorn, MCP's Python SDK, client and server, and the OpenAI SDK
+# the agent loop calls its model with. No agent framework, so that a change to this library's pins touches no other
+# library's cells.
+fastapi==0.162.0  # as in requirements.txt
+uvicorn==0.54.0
+openai>=3.50,<4
+mcp==2.3.0

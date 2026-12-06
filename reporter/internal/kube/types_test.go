@@ -273,7 +273,7 @@ func TestLenientTime(t *testing.T) {
 	}
 }
 
-// Every type a Kubernetes response is decoded into must be names only (AE-3).
+// Every type a Kubernetes response is decoded into must be names only.
 // The guard walks the types by reflection: no field may carry a value-bearing
 // JSON name, every field must be tagged (an untagged field would be matched by
 // its Go name), and free-form containers (any, RawMessage, plain maps) are not
@@ -283,7 +283,7 @@ func TestDecodeStructsAreNamesOnly(t *testing.T) {
 	// A message can hold what a policy, a registry or a webhook wrote about an object: it is read nowhere.
 	banned := map[string]bool{"value": true, "args": true, "data": true, "stringData": true, "binaryData": true, "caBundle": true, "message": true}
 	roots := []any{
-		VersionInfo{}, Namespace{}, Node{}, Deployment{}, StatefulSet{}, DaemonSet{}, CronJob{}, Job{}, Pod{},
+		VersionInfo{}, Namespace{}, Node{}, Service{}, Deployment{}, StatefulSet{}, DaemonSet{}, CronJob{}, Job{}, Pod{},
 		MutatingWebhookConfiguration{},
 	}
 	opaque := map[reflect.Type]bool{
@@ -293,6 +293,7 @@ func TestDecodeStructsAreNamesOnly(t *testing.T) {
 		reflect.TypeOf(ReleaseAnnotations{}): true,
 		reflect.TypeOf(PodLabels{}):          true,
 		reflect.TypeOf(NodeLabels{}):         true,
+		reflect.TypeOf(SelectorLabels{}):     true, // matching only; never copied into the snapshot
 	}
 	for typ := range opaque {
 		if !reflect.PointerTo(typ).Implements(reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()) {

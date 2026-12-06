@@ -117,7 +117,7 @@ function encodeSpans(spans) {
         }
         scopeSpans.push(item);
       }
-      const resource = { attributes: otlp.keyValues(group.resource.attributes) };
+      const resource = { attributes: otlp.withLate(otlp.keyValues(group.resource.attributes)) };
       const entry = { resource, scopeSpans };
       put(entry, 'schemaUrl', group.resource.schemaUrl);
       return entry;
@@ -126,11 +126,16 @@ function encodeSpans(spans) {
 }
 
 class ImpactSpanExporter {
+  /** Read at each send: the key of a Lambda function arrives from its secret after the exporter is made. */
+  get headers() {
+    return otlp.exporterHeaders(this.env);
+  }
+
   constructor(options) {
     const settings = options || {};
     const env = settings.env || process.env;
     this.url = otlp.tracesEndpoint(env);
-    this.headers = otlp.exporterHeaders(env);
+    this.env = env;
     this.timeoutMs = otlp.timeoutMs(env);
     // Inside the cluster the bytes are cheap and the CPU of the workload is not: the fastest level of gzip.
     this.gzipLevel = otlp.inKit(env) ? 1 : 5;
