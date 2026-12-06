@@ -8,8 +8,8 @@
  *
  * Run first in the job, for the job's environment. It prints nothing secret (there is none here) and exports, for the steps that
  * follow: `client-id`, `tenant-id`, `subscription-id`, `replay-container-url` and `otlp-traces-endpoint` as step outputs, and
- * the last two also as the environment variables the starter's scripts read. A GitHub variable of the same name, where set,
- * overrides the marker's value (the fallback, and the way to point somewhere else); a marker from before it carried these
+ * the last two also as the environment variables the starter's scripts read (`IMPACT_REPLAY_CONTAINER_URL` and
+ * `IMPACT_ENDPOINT`). A GitHub variable of the same name, where set, overrides the marker's value (the fallback, and the way to point somewhere else); a marker from before it carried these
  * fields works through the variables alone. Nothing is validated away silently: a value that is not what it should be is
  * refused, and the job stops before it asks Azure for anything.
  * Node 26, no dependencies.
@@ -18,6 +18,7 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { setting } from "./observe.ts";
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const CONTAINER = /^https:\/\/[a-z0-9]{3,24}\.blob\.core\.windows\.net\/release-inputs$/u;
@@ -29,6 +30,8 @@ export interface SetupVariables {
   AZURE_TENANT_ID?: string | undefined;
   AZURE_SUBSCRIPTION_ID?: string | undefined;
   IMPACT_REPLAY_CONTAINER_URL?: string | undefined;
+  IMPACT_ENDPOINT?: string | undefined;
+  /** The earlier name of `IMPACT_ENDPOINT`, read when it is unset. */
   IMPACT_OTLP_TRACES_ENDPOINT?: string | undefined;
 }
 
@@ -98,7 +101,7 @@ export function environmentSetup(
   );
   const traces = pick(
     "otlp-traces-endpoint",
-    variables.IMPACT_OTLP_TRACES_ENDPOINT,
+    setting(variables, "IMPACT_ENDPOINT"),
     named.tracesEndpoint,
     TRACES,
   );
@@ -162,11 +165,11 @@ async function main() {
   if (process.env.GITHUB_ENV)
     await appendFile(
       process.env.GITHUB_ENV,
-      `IMPACT_REPLAY_CONTAINER_URL=${setup.replayContainerUrl}\nIMPACT_OTLP_TRACES_ENDPOINT=${setup.otlpTracesEndpoint}\n`,
+      `IMPACT_REPLAY_CONTAINER_URL=${setup.replayContainerUrl}\nIMPACT_ENDPOINT=${setup.otlpTracesEndpoint}\n`,
     );
   if (!setup.otlpTracesEndpoint)
     process.stdout.write(
-      "::warning::impact.ai's trace endpoint is not known to this job, so the checks cannot report to impact.ai. Re-prepare the release with the Azure connection, or set IMPACT_OTLP_TRACES_ENDPOINT in this environment.\n",
+      "::warning::impact.ai's trace endpoint is not known to this job, so the checks cannot report to impact.ai. Re-prepare the release with the Azure connection, or set IMPACT_ENDPOINT in this environment.\n",
     );
 }
 

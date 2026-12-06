@@ -9,9 +9,9 @@
 #               about 5 minutes); the kind suite in three shards, each on a cluster of its own (e2e (kind 1), (kind 2),
 #               (kind 3), 5 to 9 minutes); the tracer, agent framework and AI gateway container tests (e2e (python), about
 #               7); the Node.js qualification matrix (e2e (nodejs), about 4); and the cells of the Python qualification
-#               that what changed touches (e2e (cells)). The daily run on main; a release, whose workflow calls this one
-#               with `release: true` and publishes nothing until it passed on the tagged commit (`make release` runs the
-#               cells itself); and a pull request labelled run-full-ci.
+#               that what changed touches, in jobs of whole fixture images (e2e (cells 1), (cells 2), ...; every cell at
+#               a release). The daily run on main; a release, whose workflow calls this one with `release: true` and
+#               publishes nothing until it passed on the tagged commit; and a pull request labelled run-full-ci.
 #   e2e-oldest  the same shards on Kubernetes 1.27, the oldest version the chart supports: they prove the Operator's
 #               narrow role there (the suite fails when the Operator's log holds a "forbidden"). Wherever e2e runs.
 #   e2e-newest  the same shards on Kubernetes 1.37, the newest version kind v0.33 builds a node image for, so that the
@@ -174,11 +174,15 @@ jobs:
           PART: ${{ matrix.part }}
 
   e2e-cells:
-    name: e2e (cells)
+    name: e2e (cells ${{ matrix.shard }})
     needs: changes
-    if: ${{ needs.changes.outputs.cells != '' }}
+    if: ${{ needs.changes.outputs.cells != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.cells) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -187,7 +191,7 @@ jobs:
       - name: The cells of the Python qualification this change touches
         run: make test-python-cells
         env:
-          CELLS: ${{ needs.changes.outputs.cells }}
+          CELLS: ${{ matrix.cells }}
 
   e2e:
     needs: [changes, e2e-images, e2e-kind, e2e-part, e2e-cells]

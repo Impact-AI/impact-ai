@@ -36,14 +36,32 @@ export function oidcAudience(env: Record<string, string | undefined>, endpoint: 
 }
 
 /**
- * What the export step observes. The endpoint is the setup's variable; the credential is the job's own GitHub OIDC
- * token when the job can request one (`ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`), and
- * `IMPACT_PRODUCT_KEY` only as the fallback. Nothing is observed without an endpoint, and a key without one is half a
- * setup, invalid, never silently dropped.
+ * The settings by the names the Impact SDK reads, each with the name this action read before 1.2.0. The earlier name is
+ * read only when the new one is unset, until the kit's 1.0.0.
+ */
+export const EARLIER_NAMES = {
+  IMPACT_ENDPOINT: "IMPACT_OTLP_TRACES_ENDPOINT",
+  IMPACT_API_KEY: "IMPACT_PRODUCT_KEY",
+} as const;
+type Setting = keyof typeof EARLIER_NAMES;
+
+/** A setting by its name, else by its earlier name. An empty value counts as unset. */
+export function setting(
+  env: { readonly [name in Setting | (typeof EARLIER_NAMES)[Setting]]?: string | undefined },
+  name: Setting,
+): string | undefined {
+  return env[name] || env[EARLIER_NAMES[name]] || undefined;
+}
+
+/**
+ * What the export step observes. The endpoint is `IMPACT_ENDPOINT`, impact.ai's trace endpoint; the credential is the
+ * job's own GitHub OIDC token when the job can request one (`ACTIONS_ID_TOKEN_REQUEST_URL` and
+ * `ACTIONS_ID_TOKEN_REQUEST_TOKEN`), and `IMPACT_API_KEY` only as the fallback. Nothing is observed without an endpoint,
+ * and a key without one is half a setup, invalid, never silently dropped.
  */
 export function observationFromEnv(env: Record<string, string | undefined>) {
-  const endpoint = env.IMPACT_OTLP_TRACES_ENDPOINT;
-  const productKey = env.IMPACT_PRODUCT_KEY;
+  const endpoint = setting(env, "IMPACT_ENDPOINT");
+  const productKey = setting(env, "IMPACT_API_KEY");
   if (!endpoint && !productKey) return undefined;
   const url = env.ACTIONS_ID_TOKEN_REQUEST_URL;
   const token = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;

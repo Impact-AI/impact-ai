@@ -1,6 +1,6 @@
 {
   "format": "impact-release-action-versions/v1",
-  "latest": "v1.1.0",
+  "latest": "v1.2.0",
   "versions": [
     {
       "version": "v1.0.0",
@@ -13,6 +13,12 @@
       "date": "2026-11-25",
       "security": false,
       "summary": "Adds kind application: the steps around an application's own Development and Production workflows, which name the version and confirm what was deployed. The agent's steps are unchanged."
+    },
+    {
+      "version": "v1.2.0",
+      "date": "2026-12-06",
+      "security": false,
+      "summary": "Reads impact.ai's trace endpoint as IMPACT_ENDPOINT and the fallback key as IMPACT_API_KEY, the names the Impact SDK reads. The earlier names and the product-key input are still read until the kit's 1.0.0; a job with id-token: write needs no key."
     }
   ]
 }

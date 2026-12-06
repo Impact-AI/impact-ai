@@ -179,12 +179,29 @@ describe("Azure production calls", () => {
     await invoker.flush();
     expect(exported).toHaveLength(1);
   });
+  it("still reads the earlier names until the kit's 1.0.0, and the new names win over them", () => {
+    expect(
+      observationFromEnv({ IMPACT_OTLP_TRACES_ENDPOINT: config.endpoint, IMPACT_PRODUCT_KEY: "old" }),
+    ).toEqual({ endpoint: config.endpoint, productKey: "old" });
+    expect(
+      observationFromEnv({
+        IMPACT_ENDPOINT: config.endpoint,
+        IMPACT_OTLP_TRACES_ENDPOINT: "https://earlier.example.test/v1/traces",
+        IMPACT_API_KEY: "new",
+        IMPACT_PRODUCT_KEY: "old",
+      }),
+    ).toEqual({ endpoint: config.endpoint, productKey: "new" });
+    // The deprecated `product-key` input reaches the scripts under the earlier name; an empty new name is unset.
+    expect(
+      observationFromEnv({ IMPACT_ENDPOINT: config.endpoint, IMPACT_API_KEY: "", IMPACT_PRODUCT_KEY: "old" }),
+    ).toEqual({ endpoint: config.endpoint, productKey: "old" });
+  });
   it("opts in with both values or none, and an absent setup emits nothing", async () => {
     expect(observationFromEnv({})).toBeUndefined();
     expect(
-      observationFromEnv({ IMPACT_OTLP_TRACES_ENDPOINT: config.endpoint, IMPACT_PRODUCT_KEY: "k" }),
+      observationFromEnv({ IMPACT_ENDPOINT: config.endpoint, IMPACT_API_KEY: "k" }),
     ).toEqual({ endpoint: config.endpoint, productKey: "k" });
-    expect(observationFromEnv({ IMPACT_PRODUCT_KEY: "k" })).toEqual({
+    expect(observationFromEnv({ IMPACT_API_KEY: "k" })).toEqual({
       endpoint: "",
       productKey: "k",
     });

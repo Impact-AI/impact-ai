@@ -49,13 +49,14 @@ def test_a_pull_request_and_a_push_to_main_run_the_test_parts_only_whatever_they
         assert (jobs["e2e"], jobs["e2e-oldest"], jobs["overhead"]) == (False, False, False), event
 
 
-def test_a_release_runs_the_suite_on_both_versions_and_leaves_cells_and_overhead_to_make_release(tmp_path):
+def test_a_release_runs_the_suite_on_both_versions_and_every_cell_and_leaves_overhead_to_make_release(tmp_path):
     jobs = ci_jobs.select("release", [], [])
     assert (jobs["test"], jobs["e2e"], jobs["e2e-oldest"], jobs["overhead"]) == ([], True, True, False)
     # the release workflow calls ci.yml with CI_JOBS_RELEASE=true, for the push of its tag
     called = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push", "CI_JOBS_RELEASE": "true"}
     outputs = outputs_of(tmp_path, [], called)
-    assert (outputs["test"], outputs["images"], outputs["cells"], outputs["overhead"]) == ("[]", "true", "", "false")
+    assert (outputs["test"], outputs["images"], outputs["overhead"]) == ("[]", "true", "false")
+    assert json.loads(outputs["cells"]) == ci_jobs.cell_shards("all"), "every cell, before make release pushes anything"
     assert json.loads(outputs["kind"]) == json.loads(outputs["oldest"]) == ci_jobs.kind_shards()
     assert json.loads(outputs["containers"]) == ["python", "nodejs-22", "nodejs-24", "nodejs-26"]
 
@@ -186,7 +187,8 @@ def test_an_unavailable_or_invalid_daily_identity_falls_back_to_the_full_suite(e
 def test_the_first_daily_run_or_unreadable_baseline_runs_all_suites_and_python_cells(tmp_path, monkeypatch):
     monkeypatch.setattr(ci_jobs, "daily_base", lambda env: None)
     out = outputs_of(tmp_path, ["--event", "schedule"], {"GITHUB_REPOSITORY": "example/kit"})
-    assert (out["images"], out["overhead"], out["cells"]) == ("true", "true", "all")
+    assert (out["images"], out["overhead"]) == ("true", "true")
+    assert json.loads(out["cells"]) == ci_jobs.cell_shards("all")
     assert len(json.loads(out["kind"])) == len(json.loads(out["oldest"])) == len(ci_jobs.kind_shards())
 
 
@@ -315,7 +317,7 @@ def test_the_workflow_reads_matrices_and_flags(tmp_path):
     assert [shard["shard"] for shard in json.loads(outputs["kind"])] == ["1", "2", "3", "4"]
     assert json.loads(outputs["containers"]) == ["python", "nodejs-22", "nodejs-24", "nodejs-26"]
     assert json.loads(outputs["oldest"]) == json.loads(outputs["kind"])
-    assert (outputs["cells"], outputs["overhead"]) == ("", "true")
+    assert (outputs["cells"], outputs["overhead"]) == ("[]", "true")
     assert "| overhead | runs | the benchmark label |" in summary.read_text()
 
 
@@ -346,3 +348,34 @@ def test_a_draft_runs_the_test_parts_only_whatever_its_labels(tmp_path):
         "[]",
         "false",
     )
+
+
+def cells_and_images(shards):
+    import qualify_python as qualify  # noqa: PLC0415
+
+    return [(qualify.cells(job["cells"].split()), qualify.fixtures(job["cells"].split())) for job in shards]
+
+
+def test_every_cell_runs_once_in_jobs_of_whole_images_that_fit_the_job():
+    """79 fixture images in one job did not fit its 12 minutes (6 December 2026): cells that share an image run in one
+    job, no image is built twice, and no job builds more than CELL_FIXTURES."""
+    import qualify_python as qualify  # noqa: PLC0415
+
+    shards = ci_jobs.cell_shards("all")
+    assert [job["shard"] for job in shards] == [str(number) for number in range(1, len(shards) + 1)]
+    found = cells_and_images(shards)
+    cells = [cell for job_cells, _ in found for cell in job_cells]
+    images = [image for _, job_images in found for image in job_images]
+    assert sorted(cells) == sorted(qualify.cells(list(qualify.LIBRARIES))), "every cell, once"
+    assert len(images) == len(set(images)) == len(qualify.fixtures(list(qualify.LIBRARIES))), "every image, once"
+    assert all(len(job_images) <= ci_jobs.CELL_FIXTURES for _, job_images in found)
+
+
+def test_a_change_s_cells_keep_their_pythons_and_a_few_run_in_one_job():
+    import qualify_python as qualify  # noqa: PLC0415
+
+    selected = "crewai agno@3.12 openai@3.12"
+    shards = ci_jobs.cell_shards(selected)
+    assert len(shards) == 1
+    assert sorted(qualify.cells(shards[0]["cells"].split())) == sorted(qualify.cells(qualify.parse(selected)))
+    assert ci_jobs.cell_shards("") == [], "no cell, no job"

@@ -193,6 +193,10 @@ This is the first release after 0.3.0-rc1: what was prepared as 0.3.0 is in it, 
   command writes them to `.env`, and the collector, the gateway, the Lambda layers, the ECS pattern and the VM package
   read them. The reporter still reads its earlier names, `IMPACT_INGEST_ENDPOINT`, `IMPACT_INGEST_KEY_FILE` and
   `IMPACT_KEY_SECRET`, when the new ones are not set, until 1.0.0. The address keeps its meaning everywhere.
+- The release action 1.2.0 reads impact.ai's trace endpoint as `IMPACT_ENDPOINT` and the fallback key as `IMPACT_API_KEY`,
+  the names the Impact SDK and the rest of the kit read. It still reads `IMPACT_OTLP_TRACES_ENDPOINT`, `IMPACT_PRODUCT_KEY`
+  and its `product-key` input, which are deprecated, until the kit's 1.0.0. A job with `id-token: write` reports with its
+  GitHub token and needs no key: remove `product-key` from the workflow and keep no key in GitHub.
 - The public repository is `Impact-AI/impact-ai` (it was `Impact-AI/impact-autoinstrumentation`), the one tools
   repository for the kit and the release action. The release workflow's identity, the image labels, the chart's links and
   the commands that verify a release name it; GitHub sends the old name's links and clones to the new one.

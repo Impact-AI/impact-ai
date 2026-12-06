@@ -29,8 +29,10 @@
 #      (scan_archive in scripts/lib.sh; accepted findings are named in .trivyignore)
 #   3. the overhead of every runtime and server the images claim, injected and not, within the overhead budget (+1.5 ms of CPU
 #      per model call, +40 MiB, +2 s to start; scripts/overhead.sh full)
-#   4. every cell of the Python qualification says what python/qualification.json says it did (scripts/python-cells.sh
-#      all): the image traces a library only where a cell proves it, so a cell that changed stops the release
+#   4. every cell of the Python qualification says what python/qualification.json says it did: the image traces a
+#      library only where a cell proves it, so a cell that changed stops the release. The release workflow's gate runs
+#      them on the tagged commit, before this job starts (ci.yml with release: true, in jobs of whole fixture images);
+#      outside that workflow, `make test-python-matrix` runs every one
 #   4b. the Lambda layer's archives, built and checked for internal details (a layer that cannot be built stops it), and the
 #       reporter's static binaries, reporter-<linux|darwin>-<amd64|arm64>, which `reporter exchange-aws` runs from (the GitHub
 #       release attaches them, signed in SHA256SUMS; scripts/build-reporter-binaries.sh)
@@ -193,9 +195,6 @@ done
 # workload is over its budget (the report stays in $out/overhead).
 echo "== measure the overhead of the injected workloads"
 VERSION="$number" scripts/overhead.sh full "$out/overhead"
-
-echo "== run every cell of the Python qualification: a cell that no longer says what it did stops the release"
-VERSION="$number" scripts/python-cells.sh all
 
 echo "== build the Python layer for AWS Lambda ($number)"
 python3 lambda/build_layer.py --out "$out/lambda" --version "$number"

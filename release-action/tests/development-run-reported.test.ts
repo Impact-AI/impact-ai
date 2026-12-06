@@ -22,8 +22,8 @@ const sourceDigest = "a".repeat(64);
 const releaseId = `rel_${"2".repeat(24)}`;
 const KEY = "ak-product-key";
 const env = {
-  IMPACT_OTLP_TRACES_ENDPOINT: "https://ingest.example.test/v1/traces",
-  IMPACT_PRODUCT_KEY: KEY,
+  IMPACT_ENDPOINT: "https://ingest.example.test/v1/traces",
+  IMPACT_API_KEY: KEY,
   GITHUB_RUN_ID: "5550001",
   GITHUB_RUN_ATTEMPT: "1",
 };

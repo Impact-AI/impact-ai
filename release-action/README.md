@@ -87,7 +87,7 @@ A job calls the action in up to four steps, in this order:
 | `environment` | yes | `development` or `production`: the job's GitHub environment, Development or Production. |
 | `mode` | yes | `prepare`, `deploy`, `reconcile` or `finish`; see below. |
 | `kind` | no | `agent` (the default) or `application`: an application made from Agent on Azure 0.2.0; see [An application](#an-application). |
-| `product-key` | no | The fallback for a job that cannot ask GitHub for an OIDC token. Leave it unset. |
+| `product-key` | no | Deprecated, read until the kit's 1.0.0. A job with `id-token: write` needs no key: leave it unset and remove it from the workflow. |
 
 | Mode | When | What it does |
 |---|---|---|
@@ -95,6 +95,11 @@ A job calls the action in up to four steps, in this order:
 | `deploy` | After `azure/login`, when `release-mode` is `deploy` | Fetches the private check inputs, writes one immutable version, runs the kept checks, keeps the bundle and publishes the confirmation. |
 | `reconcile` | After `azure/login`, when `release-mode` is `reconcile` | The same, but only reads and adopts: it never writes a version. |
 | `finish` | Always | Keeps the content-free attempt phase and the check evidence. |
+
+The variables a job's `env` may set over the marker's values are `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_SUBSCRIPTION_ID`, `IMPACT_REPLAY_CONTAINER_URL` and `IMPACT_ENDPOINT`, impact.ai's trace endpoint ending in
+`/v1/traces`. Before 1.2.0 the endpoint was `IMPACT_OTLP_TRACES_ENDPOINT`, which is still read when `IMPACT_ENDPOINT` is
+unset, until the kit's 1.0.0.
 
 The action's outputs are set by `prepare` only; every other mode sets none.
 

@@ -42,12 +42,23 @@ describe("the marker carries the ids, so the workflow needs no variable", () => 
     expect(environmentSetup(marker(), "production", {}).clientId).toBe(azure.production.clientId);
     const override = environmentSetup(marker(), "development", {
       AZURE_CLIENT_ID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-      IMPACT_OTLP_TRACES_ENDPOINT: "https://elsewhere.example.test/v1/traces",
+      IMPACT_ENDPOINT: "https://elsewhere.example.test/v1/traces",
     });
     expect(override.clientId).toBe("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
     expect(override.otlpTracesEndpoint).toBe("https://elsewhere.example.test/v1/traces");
     expect(override.tenantId).toBe(TENANT);
     expect(setupLines(override).join("\n")).toMatch(/client-id: from the GitHub variable/u);
+    // The endpoint's earlier name still overrides the marker until the kit's 1.0.0; the new name wins over it.
+    const earlier = { IMPACT_OTLP_TRACES_ENDPOINT: "https://earlier.example.test/v1/traces" };
+    expect(environmentSetup(marker(), "development", earlier).otlpTracesEndpoint).toBe(
+      "https://earlier.example.test/v1/traces",
+    );
+    expect(
+      environmentSetup(marker(), "development", {
+        ...earlier,
+        IMPACT_ENDPOINT: "https://elsewhere.example.test/v1/traces",
+      }).otlpTracesEndpoint,
+    ).toBe("https://elsewhere.example.test/v1/traces");
   });
 
   it("keeps an older marker working through the variables, and refuses a value that is not what it should be", () => {
@@ -60,7 +71,7 @@ describe("the marker carries the ids, so the workflow needs no variable", () => 
       AZURE_TENANT_ID: TENANT,
       AZURE_SUBSCRIPTION_ID: "0b1d6a52-9c47-4a3e-8f21-5d7e2c9a4b33",
       IMPACT_REPLAY_CONTAINER_URL: "https://store1234.blob.core.windows.net/release-inputs",
-      IMPACT_OTLP_TRACES_ENDPOINT: "https://ingest.example.test/v1/traces",
+      IMPACT_ENDPOINT: "https://ingest.example.test/v1/traces",
     });
     expect(viaVariables.clientId).toBe("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
     expect(environmentSetup(undefined, "production", {}).clientId).toBe("");
@@ -104,7 +115,7 @@ describe("the marker carries the ids, so the workflow needs no variable", () => 
       "IMPACT_REPLAY_CONTAINER_URL=https://agentprod123456.blob.core.windows.net/release-inputs\n",
     );
     expect(readFileSync(env, "utf8")).toContain(
-      "IMPACT_OTLP_TRACES_ENDPOINT=https://ingest.example.test/v1/traces\n",
+      "IMPACT_ENDPOINT=https://ingest.example.test/v1/traces\n",
     );
     expect(run.stdout).not.toMatch(/password|secret|token/iu);
   });

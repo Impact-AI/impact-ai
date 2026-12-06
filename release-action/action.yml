@@ -45,8 +45,8 @@ inputs:
     default: agent
   product-key:
     description: >-
-      The fallback only, for a workflow whose job cannot ask GitHub for an OIDC token. Leave it unset: the job proves itself
-      with its token.
+      Deprecated, read until the kit's 1.0.0: a key for a job that cannot ask GitHub for an OIDC token. Leave it unset and
+      remove it from the workflow: a job with `id-token: write` proves itself with its token and needs no key.
     required: false
     default: ""
 outputs:
@@ -257,7 +257,7 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         IMPACT_RELEASE_MODE: ${{ inputs.mode }}
         SOURCE_COMMIT: ${{ github.sha }}
-        # The fallback only: used when GitHub gives no ID token.
+        # The deprecated input, under the key's earlier name: used only when GitHub gives no ID token.
         IMPACT_PRODUCT_KEY: ${{ inputs.product-key }}
       run: |
         mkdir -p out
@@ -270,7 +270,7 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         IMPACT_RELEASE_MODE: ${{ inputs.mode }}
         GH_TOKEN: ${{ github.token }}
-        # The fallback only: used when GitHub gives no ID token.
+        # The deprecated input, under the key's earlier name: used only when GitHub gives no ID token.
         IMPACT_PRODUCT_KEY: ${{ inputs.product-key }}
       run: |
         mkdir -p out

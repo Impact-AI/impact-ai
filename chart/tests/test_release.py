@@ -761,7 +761,10 @@ def test_a_release_leaves_the_java_image_out_until_the_workflow_attests_it(tmp_p
     assert result.returncode == 0, result.stdout + result.stderr
     assert not [call for call in calls if "java" in call], "nothing of Java was built, pushed, signed or verified"
     pushes = [i for i, call in enumerate(calls) if "--push" in call]
-    assert pushes and calls.index("python-cells.sh all") < pushes[0], "every Python cell ran before anything was pushed"
+    assert pushes, "the images were pushed"
+    assert not [call for call in calls if call.startswith("python-cells.sh")], (
+        "the release's gate runs every cell before this job (scripts/ci_jobs.py): make release does not repeat them"
+    )
     assert sorted((tmp_path / "copy" / "build" / "release").glob("*.digest")) == [
         tmp_path / "copy" / "build" / "release" / f"{key}.digest" for key in ("chart", "nodejs", "python", "reporter")
     ]

@@ -38,8 +38,8 @@ const sourceDigest = "a".repeat(64);
 const releaseId = `rel_${"1".repeat(24)}`;
 const KEY = "product-secret-key";
 const env = {
-  IMPACT_OTLP_TRACES_ENDPOINT: "https://ingest.example.test/v1/traces",
-  IMPACT_PRODUCT_KEY: KEY,
+  IMPACT_ENDPOINT: "https://ingest.example.test/v1/traces",
+  IMPACT_API_KEY: KEY,
   GITHUB_RUN_ID: "123456",
   GITHUB_RUN_ATTEMPT: "1",
 };
@@ -248,7 +248,7 @@ describe("the starter reports what a Development run will check", () => {
     expect(await reporter.planned()).toBe("accepted");
     expect(sent.posts).toHaveLength(1);
     const post = sent.posts[0]!;
-    expect(post.url).toBe(env.IMPACT_OTLP_TRACES_ENDPOINT);
+    expect(post.url).toBe(env.IMPACT_ENDPOINT);
     expect(post.init).toMatchObject({
       method: "POST",
       redirect: "error",
@@ -517,21 +517,21 @@ describe("the starter reports what a Development run will check", () => {
     const attempts: [Record<string, string | undefined>, string][] = [
       [{}, "not_configured"],
       [{ GITHUB_RUN_ID: "1", GITHUB_RUN_ATTEMPT: "1" }, "not_configured"],
-      [{ ...env, IMPACT_PRODUCT_KEY: undefined }, "invalid_configuration"],
-      [{ ...env, IMPACT_OTLP_TRACES_ENDPOINT: undefined }, "invalid_configuration"],
+      [{ ...env, IMPACT_API_KEY: undefined }, "invalid_configuration"],
+      [{ ...env, IMPACT_ENDPOINT: undefined }, "invalid_configuration"],
       [
-        { ...env, IMPACT_OTLP_TRACES_ENDPOINT: "http://ingest.example.test/v1/traces" },
+        { ...env, IMPACT_ENDPOINT: "http://ingest.example.test/v1/traces" },
         "invalid_configuration",
       ],
       [
-        { ...env, IMPACT_OTLP_TRACES_ENDPOINT: "https://ingest.example.test/other" },
+        { ...env, IMPACT_ENDPOINT: "https://ingest.example.test/other" },
         "invalid_configuration",
       ],
       [
-        { ...env, IMPACT_OTLP_TRACES_ENDPOINT: "https://u:p@ingest.example.test/v1/traces" },
+        { ...env, IMPACT_ENDPOINT: "https://u:p@ingest.example.test/v1/traces" },
         "invalid_configuration",
       ],
-      [{ ...env, IMPACT_PRODUCT_KEY: "line\nbreak" }, "invalid_configuration"],
+      [{ ...env, IMPACT_API_KEY: "line\nbreak" }, "invalid_configuration"],
       [{ ...env, GITHUB_RUN_ID: undefined }, "no_run_identity"],
       [{ ...env, GITHUB_RUN_ID: "12ab" }, "no_run_identity"],
       [{ ...env, GITHUB_RUN_ATTEMPT: "x" }, "no_run_identity"],
@@ -904,7 +904,7 @@ describe("the starter reports around the release's own steps", () => {
       quiet.log.filter((x) => x === "azure:GET:deployment").length + 1,
     );
     // Half a setup is a code on the line, nothing else.
-    const half = world({ env: { ...env, IMPACT_PRODUCT_KEY: undefined } });
+    const half = world({ env: { ...env, IMPACT_API_KEY: undefined } });
     await half.run();
     expect(half.bodies).toHaveLength(0);
     expect(half.lines).toEqual(["Check run report: invalid_configuration.\n"]);

@@ -15,18 +15,18 @@ What runs, each job under ten minutes:
     test        `make ci`, in parts on runners of their own (TEST_PARTS): every pull request, a draft too, and every
                 push to main
     e2e         `make e2e`, in parts: the images once, the kind suite in shards (KIND_SHARDS), the container parts
-                (E2E_PARTS) and the cells of the Python qualification the change touches. The daily run on main, a
-                release before anything is published (the release workflow calls ci.yml with CI_JOBS_RELEASE=true),
-                and a pull request labelled run-full-ci
+                (E2E_PARTS) and the cells of the Python qualification the change touches, in jobs of whole fixture
+                images (CELL_FIXTURES). The daily run on main, a release before anything is published (the release
+                workflow calls ci.yml with CI_JOBS_RELEASE=true), and a pull request labelled run-full-ci
     e2e-oldest  the kind shards on Kubernetes 1.27: the same
     overhead    `make overhead`: the daily run on main, and a pull request labelled benchmark (a release measures its
                 own overhead, every runtime, before it pushes anything)
 
 The daily run takes what changed on main since an eligible successful daily run: nothing when main did not change,
 or changed only in files the end-to-end job cannot see (NOT_E2E), and nothing in the release repository, where each
-release runs the suite itself. A release runs no cells: `make release` runs every one. A draft runs `make ci` only,
-whatever its labels say. When the change cannot be read, the daily run runs. Standard library only; the cells are
-scripts/qualify_python.py's.
+release runs the suite itself. A release runs every cell, in those jobs, before `make release` pushes anything. A
+draft runs `make ci` only, whatever its labels say. When the change cannot be read, the daily run runs. Standard library
+only; the cells are scripts/qualify_python.py's.
 """
 
 from __future__ import annotations
@@ -54,6 +54,11 @@ TEST_PARTS = ("checks", "python", "nodejs", "nodejs-libraries", "java", "dotnet"
 # The Node.js matrix runs one Node per job: built together, its three fixture images took 10 to 11 of the job's 12
 # minutes (6 December 2026).
 E2E_PARTS = ("python", "nodejs-22", "nodejs-24", "nodejs-26")
+# The cells of the Python qualification in jobs of their own, each building the fixture images of its cells, all at
+# once, and then running them: about 25 images took 8 of the job's 12 minutes, and the 79 of every cell did not fit
+# (6 December 2026). Cells that share an image run in one job, so that no image is built twice; a job builds at most
+# this many.
+CELL_FIXTURES = 16
 
 # The kind suite in shards, each on a cluster of its own: its images loaded from the archives `make e2e-images` leaves
 # (about three minutes with the cluster), then its modules in order. A module that builds on the cluster another left
@@ -361,6 +366,44 @@ def cells(base: str | None, head: str | None, environ=os.environ) -> str:
     return " ".join(found)
 
 
+def cell_shards(selected: str) -> list[dict[str, str]]:
+    """The cells job's matrix: the cells `selected` names (as CELLS takes them; `all` for every one) in jobs of whole
+    fixture images, each building at most CELL_FIXTURES of them; none for no cell. A job's CELLS names `library@python`,
+    so that it builds the images of those cells only."""
+    if not selected:
+        return []
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import qualify_python as qualify  # noqa: PLC0415 - only when the end-to-end job runs
+
+    tokens = list(qualify.LIBRARIES) if selected == "all" else qualify.parse(selected)
+    # library@python and the images its cells run in: a token's cells, of every variant, run in one job
+    needs: dict[str, set[tuple[str, str]]] = {}
+    for python, name in qualify.cells(tokens):
+        variant = qualify.VARIANTS[name]
+        needs.setdefault(f"{variant.library}@{python}", set()).add((variant.fixture or "app", python))
+    # tokens that share an image belong together: the images joined through tokens, as groups
+    groups: list[tuple[set[str], set[tuple[str, str]]]] = []
+    for token in sorted(needs):
+        images = set(needs[token])
+        joined = [group for group in groups if group[1] & images]
+        merged = ({token}, images)
+        for group in joined:
+            merged[0].update(group[0])
+            merged[1].update(group[1])
+            groups.remove(group)
+        groups.append(merged)
+    # the largest groups first, each into the first job with room (a group larger than a job takes one of its own)
+    jobs: list[tuple[set[str], set[tuple[str, str]]]] = []
+    for tokens_of, images in sorted(groups, key=lambda group: (-len(group[1]), sorted(group[0]))):
+        room = next((job for job in jobs if len(job[1]) + len(images) <= CELL_FIXTURES), None)
+        if room is None:
+            jobs.append((set(tokens_of), set(images)))
+        else:
+            room[0].update(tokens_of)
+            room[1].update(images)
+    return [{"shard": str(number), "cells": " ".join(sorted(job[0]))} for number, job in enumerate(jobs, 1)]
+
+
 # --- what the workflow reads ------------------------------------------------------------------------------------------
 
 
@@ -376,7 +419,7 @@ def outputs(jobs: dict, cells_selected: str) -> dict[str, str]:
         "images": str(jobs["e2e"] or jobs["e2e-oldest"]).lower(),
         "kind": compact(shards if jobs["e2e"] else []),
         "containers": compact(list(E2E_PARTS) if jobs["e2e"] else []),
-        "cells": cells_selected if jobs["e2e"] else "",
+        "cells": compact(cell_shards(cells_selected) if jobs["e2e"] else []),
         "oldest": compact(shards if jobs["e2e-oldest"] else []),
         "overhead": str(jobs["overhead"]).lower(),
     }
@@ -391,7 +434,11 @@ def report(jobs: dict, cells_selected: str | None) -> list[tuple[str, str, str]]
         if job == "test" and jobs[job]:
             what += " (" + ", ".join(jobs["test"]) + ")"
         if job == "e2e" and jobs[job]:
-            selected = "unknown without --base and --head" if cells_selected is None else cells_selected or "none"
+            if cells_selected is None:
+                selected = "unknown without --base and --head"
+            else:
+                jobs_of = len(cell_shards(cells_selected))
+                selected = f"{cells_selected or 'none'}" + (f", in {jobs_of} jobs" if jobs_of > 1 else "")
             what += f" (images, kind 1-{shards}, {', '.join(E2E_PARTS)}; cells {selected})"
         if job == "e2e-oldest" and jobs[job]:
             what += f" (kind 1-{shards} on Kubernetes 1.27)"
@@ -450,7 +497,7 @@ def main(argv: list[str] | None = None, environ=os.environ) -> int:
 
     jobs = select(event, labels, paths, repository, draft=draft)
     if event == "release":
-        cells_selected = ""  # `make release` runs every cell before it pushes anything
+        cells_selected = "all"  # the gate runs every cell, in jobs of whole images, before `make release` pushes
     elif event == "schedule" and paths is None:
         cells_selected = "all"  # no proven baseline: no empty diff or default canary may reduce the bootstrap
     elif jobs["e2e"] and cells_selected is not None:

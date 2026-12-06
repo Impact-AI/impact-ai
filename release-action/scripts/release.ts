@@ -1078,24 +1078,14 @@ async function main() {
       await readFile(args.get("--receipt") ?? "receipt.json", "utf8"),
     ) as Receipt;
     const input = await readFile(args.get("--input-file") ?? "qualification-input.txt", "utf8");
-    const observeEndpoint = process.env.IMPACT_OTLP_TRACES_ENDPOINT;
-    const observeKey = process.env.IMPACT_PRODUCT_KEY;
+    // In a GitHub job the call proves itself with the job's token, the key being the fallback.
     const evidence = await invokeQualification(
       plan,
       prior,
       input,
       getToken,
       fetch,
-      observeEndpoint || observeKey
-        ? {
-            endpoint: observeEndpoint ?? "",
-            productKey: observeKey ?? "",
-            // In a GitHub job the call proves itself with the job's token, the key being the fallback.
-            ...(observationFromEnv(process.env)?.idToken
-              ? { idToken: observationFromEnv(process.env)?.idToken }
-              : {}),
-          }
-        : undefined,
+      observationFromEnv(process.env),
     );
     await writeFile(
       args.get("--evidence") ?? "qualification.json",

@@ -18,7 +18,7 @@ const REQUEST_TOKEN = "runner-request-secret";
 const KEY = "product-secret-key";
 const jwt = (n: number) => `eyJhbGciOiJSUzI1NiJ9.payload${n}payload.signature${n}signature`;
 const jobEnv = {
-  IMPACT_OTLP_TRACES_ENDPOINT: ENDPOINT,
+  IMPACT_ENDPOINT: ENDPOINT,
   ACTIONS_ID_TOKEN_REQUEST_URL: REQUEST_URL,
   ACTIONS_ID_TOKEN_REQUEST_TOKEN: REQUEST_TOKEN,
   GITHUB_RUN_ID: "123456",
@@ -98,7 +98,7 @@ describe("the starter sends with the workflow's GitHub ID token", () => {
     const lines: string[] = [];
     const reporter = createCheckRunReporter({
       plan,
-      env: { ...jobEnv, IMPACT_PRODUCT_KEY: KEY },
+      env: { ...jobEnv, IMPACT_API_KEY: KEY },
       readModel: async () => "gpt-5-mini-2025-08-07",
       fetcher: world.fetcher,
       log: (line) => lines.push(line),
@@ -125,7 +125,7 @@ describe("the starter sends with the workflow's GitHub ID token", () => {
     const lines: string[] = [];
     const result = await exportInvocation(
       observation,
-      observationFromEnv({ ...jobEnv, IMPACT_PRODUCT_KEY: KEY })!,
+      observationFromEnv({ ...jobEnv, IMPACT_API_KEY: KEY })!,
       world.fetcher,
       (line) => lines.push(line),
     );
@@ -176,7 +176,7 @@ describe("the starter sends with the workflow's GitHub ID token", () => {
     const outside = fakes();
     const lines: string[] = [];
     const own = createEmitter(
-      observationFromEnv({ IMPACT_OTLP_TRACES_ENDPOINT: ENDPOINT, IMPACT_PRODUCT_KEY: KEY }),
+      observationFromEnv({ IMPACT_ENDPOINT: ENDPOINT, IMPACT_API_KEY: KEY }),
       outside.fetcher,
       3000,
       (line) => lines.push(line),

@@ -5,7 +5,8 @@
 #
 #   scripts/python-cells.sh changed   the cells of the libraries the change touches (scripts/qualify_python.py select):
 #                                     what `make test-python-cells` and the end-to-end job run; none when it touches none
-#   scripts/python-cells.sh all       every cell: what `make release` runs before it pushes anything
+#   scripts/python-cells.sh all       every cell, on this machine (`make test-python-matrix`); a release's gate runs every
+#                                     one in jobs of whole fixture images (scripts/ci_jobs.py CELL_FIXTURES)
 #   scripts/python-cells.sh qualify   every cell, each writing its answer to build/qualification-python, then
 #                                     python/qualification.json from them (the file's excluded releases are kept)
 #   scripts/python-cells.sh newest    every cell on fixtures whose libraries are upgraded to their newest releases (the

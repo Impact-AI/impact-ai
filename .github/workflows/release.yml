@@ -27,9 +27,9 @@ jobs:
     needs: reviewed
     # The gate of a release: the end-to-end suite on the tagged commit, the kind shards on Kubernetes 1.34, 1.27 and
     # 1.37 and the container tests (ci.yml with release: true), before anything is published. CI runs the suite on main
-    # once a day, not for each change; a release waits for it here. The cells of the Python qualification and the
-    # overhead are make release's own. Only in the repository releases are made in: make release refuses to run anywhere
-    # else.
+    # once a day, not for each change; a release waits for it here, and for every cell of the Python qualification, in
+    # jobs of whole fixture images. The overhead is make release's own. Only in the repository releases are made in:
+    # make release refuses to run anywhere else.
     if: github.repository == 'Impact-AI/impact-ai'
     permissions:
       contents: read

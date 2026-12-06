@@ -15,7 +15,7 @@ export interface AzureInvokerDeps {
   receipt: Receipt;
   getToken: (audience: string) => string;
   fetcher?: typeof fetch;
-  /** Defaults to IMPACT_OTLP_TRACES_ENDPOINT and IMPACT_PRODUCT_KEY from `env`; none: no span, no failure. */
+  /** Defaults to IMPACT_ENDPOINT and IMPACT_API_KEY from `env`; none: no span, no failure. */
   observation?: ObservationConfig;
   env?: Record<string, string | undefined>;
   /** Export deadline in ms; the export is never awaited by the call. */
