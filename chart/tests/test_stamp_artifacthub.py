@@ -105,3 +105,30 @@ def test_the_overhead_annotation_still_fits_after_artifact_hubs(tmp_path):
     )
     assert len(yaml.safe_load(annotations["artifacthub.io/images"])) == 2
     assert len(yaml.safe_load(annotations["artifacthub.io/changes"])) == 3
+
+
+def test_a_change_s_links_are_artifact_hub_links_and_its_text_stays(tmp_path):
+    chart = tmp_path / "impact-ai"
+    shutil.copytree(ROOT / "chart" / "impact-ai", chart)
+    changelog = (
+        "# Changelog\n\n## [Unreleased]\n\n## [0.4.0] - 2026-12-06\n\n### Added\n\n"
+        "- Network capture, opt-in ([network capture](https://github.com/Impact-AI/impact-ai/blob/v0.4.0/docs/"
+        "network-capture.md)).\n- A change without a link.\n"
+    )
+    stamp_chart.stamp_artifacthub(chart, "0.4.0", {"python": PYTHON}, changelog)
+    changes = yaml.safe_load(
+        yaml.safe_load((chart / "Chart.yaml").read_text())["annotations"]["artifacthub.io/changes"]
+    )
+    assert changes == [
+        {
+            "kind": "added",
+            "description": "Network capture, opt-in (network capture).",
+            "links": [
+                {
+                    "name": "network capture",
+                    "url": "https://github.com/Impact-AI/impact-ai/blob/v0.4.0/docs/network-capture.md",
+                }
+            ],
+        },
+        {"kind": "added", "description": "A change without a link."},
+    ]

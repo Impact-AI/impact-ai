@@ -89,8 +89,13 @@ CHANGE_KINDS = {
 }
 
 
+# A link of a changelog entry, [text](https://...): Artifact Hub shows it as a link of the change, its text in place.
+LINK = re.compile(r"\[([^\]]+)\]\((https://[^)\s]+)\)")
+
+
 def changes(changelog: str, version: str) -> list[tuple[str, str]]:
-    """(kind, description) of each entry of the version's section of the changelog, in order; [] without a section."""
+    """(kind, description) of each entry of the version's section of the changelog, in order; [] without a section.
+    The description keeps a link's text in place of the link (change_links gives the links)."""
     match = re.search(
         rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}\n(.*?)(?=^## \[|\Z)",
         changelog,
@@ -104,8 +109,26 @@ def changes(changelog: str, version: str) -> list[tuple[str, str]]:
             heading = block[4:].split("\n", 1)[0].strip()
             kind = heading if heading in CHANGE_KINDS else None
         elif block.startswith("- ") and kind:
-            text = " ".join(block[2:].split())
+            text = LINK.sub(r"\1", " ".join(block[2:].split()))
             found.append((CHANGE_KINDS[kind], f"Breaking: {text}" if kind == "Breaking" else text))
+    return found
+
+
+def change_links(changelog: str, version: str) -> list[list[tuple[str, str]]]:
+    """(text, url) of the links of each entry that changes() lists, in the same order."""
+    match = re.search(
+        rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}\n(.*?)(?=^## \[|\Z)",
+        changelog,
+        re.MULTILINE | re.DOTALL,
+    )
+    if not match:
+        return []
+    found, kind = [], None
+    for block in re.split(r"(?m)^(?=### |- )", match.group(1)):
+        if block.startswith("### "):
+            kind = block[4:].split("\n", 1)[0].strip() in CHANGE_KINDS
+        elif block.startswith("- ") and kind:
+            found.append(LINK.findall(" ".join(block[2:].split())))
     return found
 
 
@@ -120,8 +143,12 @@ def stamp_artifacthub(chart: Path, version: str, digests: dict[str, str], change
     found = changes(changelog, version)
     if found:
         lines.append("  artifacthub.io/changes: |")
-        for kind, description in found:
+        for (kind, description), links in zip(found, change_links(changelog, version), strict=True):
             lines += [f"    - kind: {kind}", f"      description: {json.dumps(description)}"]
+            if links:
+                lines.append("      links:")
+                for text, url in links:
+                    lines += [f"        - name: {json.dumps(text)}", f"          url: {json.dumps(url)}"]
     if "-" in version:
         lines.append('  artifacthub.io/prerelease: "true"')
     chart_yaml = chart / "Chart.yaml"
