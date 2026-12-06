@@ -2,8 +2,8 @@
 {{- if include "cluster-kit.operatorEnabled" . }}
 {{- /*
 The Operator injects this image into pods annotated instrumentation.opentelemetry.io/inject-python: "<namespace>/impact"
-(inject-nodejs for the Node.js image, once the release has one).
-Only what the package needs is set: where the gateway is, and nothing else. The Operator would also add OTEL_TRACES_EXPORTER,
+(inject-nodejs, inject-java and inject-dotnet for the Node.js, Java and .NET images, once the release has them).
+Only what the package needs is set: where the gateway is, and the pod's trust in its callers' baggage (_helpers.tpl). The Operator would also add OTEL_TRACES_EXPORTER,
 OTEL_METRICS_EXPORTER, OTEL_LOGS_EXPORTER, OTEL_EXPORTER_OTLP_PROTOCOL and OTEL_SERVICE_NAME to a workload that has not
 set them. The package ignores them, and another tracer in the workload may obey them (ddtrace 4 exports OTLP to
 localhost:4318 when it sees OTEL_TRACES_EXPORTER=otlp). The Operator adds a default only when the variable is not
@@ -46,5 +46,27 @@ spec:
       {{- toYaml .Values.instrumentation.nodejs.resources | nindent 6 }}
     env:
       {{- include "cluster-kit.instrumentationEnv" . | nindent 6 }}
+  {{- end }}
+  {{- if include "cluster-kit.javaEnabled" . }}
+  # Java: the kit's launcher around the upstream agent. The image carries the scope (request roots, HTTP clients and AI)
+  # and its settings, so the environment is the one of every language. The Java section's key for the init container's
+  # limits is `resources`, not `resourceRequirements`.
+  java:
+    image: {{ include "cluster-kit.image" (dict "name" "java" "root" .) | quote }}
+    resources:
+      {{- toYaml .Values.instrumentation.java.resources | nindent 6 }}
+    volumeLimitSize: {{ .Values.instrumentation.java.volumeLimitSize | quote }}
+    env:
+      {{- include "cluster-kit.instrumentationEnv" . | nindent 6 }}
+  {{- end }}
+  {{- if include "cluster-kit.dotnetEnabled" . }}
+  # .NET: the upstream agent in the Operator's layout and the kit's startup hook (_helpers.tpl, cluster-kit.dotnetEnv).
+  dotnet:
+    image: {{ include "cluster-kit.image" (dict "name" "dotnet" "root" .) | quote }}
+    resourceRequirements:
+      {{- toYaml .Values.instrumentation.dotnet.resources | nindent 6 }}
+    volumeLimitSize: {{ .Values.instrumentation.dotnet.volumeLimitSize | quote }}
+    env:
+      {{- include "cluster-kit.dotnetEnv" . | nindent 6 }}
   {{- end }}
 {{- end }}

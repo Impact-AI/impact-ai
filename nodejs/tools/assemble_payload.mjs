@@ -29,6 +29,14 @@ const APACHE = 'Apache-2.0';
 // protocol buffer and gRPC stacks (the exporter speaks JSON on Node's own http module).
 export const FORBIDDEN = new Set([
   '@anthropic-ai/sdk',
+  '@google/genai',
+  '@google/adk',
+  '@mistralai/mistralai',
+  '@modelcontextprotocol/sdk',
+  '@openai/agents',
+  '@langchain/langgraph',
+  '@mastra/core',
+  'langchain',
   'protobufjs',
   '@grpc/grpc-js',
   '@opentelemetry/otlp-transformer',
@@ -37,7 +45,15 @@ export const FORBIDDEN = new Set([
   'node-fetch',
   'axios',
 ]);
-// The one package called openai is the stand-in of shims/openai, never the SDK.
+// The packages the instrumentations require by name while they load, and that the application has its own copy of: each is
+// the stand-in of a directory of shims/ in the payload, never the library (see impact/routes.js).
+export const SHIMMED = new Set([
+  'openai',
+  'ai',
+  '@aws-sdk/client-bedrock-runtime',
+  '@aws-sdk/client-bedrock-agent-runtime',
+  '@langchain/core',
+]);
 export const SHIM_VERSION = '0.0.0-impact-shim';
 
 const PRUNED_DIRECTORIES = new Set(['test', 'tests', '__tests__', 'docs', 'doc', 'examples', 'example', '.github', '.bin']);
@@ -131,13 +147,21 @@ export function prune(nodeModules) {
   });
 }
 
+/** Remove the directories pruning left empty (a package's `src/` holds only the sources that were pruned). */
+export function removeEmptyDirectories(directory) {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isDirectory() && !entry.isSymbolicLink()) removeEmptyDirectories(path.join(directory, entry.name));
+  }
+  if (fs.readdirSync(directory).length === 0) fs.rmdirSync(directory);
+}
+
 /** Refuse what must not be in a tree: a provider SDK, a native add-on, a link out of the tree. */
 export function check(tree, nodeModules, packages) {
   const problems = [];
   for (const pkg of packages) {
     if (FORBIDDEN.has(pkg.name)) problems.push(`${tree}: ${pkg.name} ${pkg.version} must not be in the payload`);
-    if (pkg.name === 'openai' && pkg.version !== SHIM_VERSION) {
-      problems.push(`${tree}: openai ${pkg.version} is the provider SDK; only the stand-in ${SHIM_VERSION} may be here`);
+    if (SHIMMED.has(pkg.name) && pkg.version !== SHIM_VERSION) {
+      problems.push(`${tree}: ${pkg.name} ${pkg.version} is the provider SDK; only the stand-in ${SHIM_VERSION} may be here`);
     }
     if (pkg.manifest.gypfile || pkg.manifest.binary) problems.push(`${tree}: ${pkg.name} is a native add-on`);
   }
@@ -232,6 +256,7 @@ export function assemble(options) {
     const modules = path.join(source, 'node_modules');
     if (!fs.existsSync(modules)) throw new Error(`${modules} is missing: run npm ci --ignore-scripts --install-links first`);
     prune(modules);
+    removeEmptyDirectories(modules);
     const packages = packagesOf(modules);
     check(tree, modules, packages);
     listings.push(packages);

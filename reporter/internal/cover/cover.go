@@ -17,13 +17,20 @@ package cover
 const (
 	// InjectPrefix starts every annotation with which the Operator is asked to inject.
 	InjectPrefix = "instrumentation.opentelemetry.io/inject-"
-	// InjectPython and InjectNode ask for the Python and the Node.js instrumentation.
+	// InjectPython, InjectNode, InjectJava and InjectDotnet ask for the Python, Node.js, Java and .NET instrumentation.
 	InjectPython = InjectPrefix + "python"
 	InjectNode   = InjectPrefix + "nodejs"
+	InjectJava   = InjectPrefix + "java"
+	InjectDotnet = InjectPrefix + "dotnet"
 	// ContainerNames limits the injection to the named container.
 	ContainerNames = "instrumentation.opentelemetry.io/container-names"
 	// PythonPlatform tells the Python instrumentation its C library (musl on Alpine).
 	PythonPlatform = "instrumentation.opentelemetry.io/otel-python-platform"
+	// DotnetRuntime tells the .NET instrumentation its C library: linux-musl-x64 on Alpine. The Operator accepts
+	// linux-x64 and linux-musl-x64 and leaves a pod with any other value alone; without it the glibc build is chosen.
+	DotnetRuntime = "instrumentation.opentelemetry.io/otel-dotnet-auto-runtime"
+	// DotnetMusl is the value of DotnetRuntime for an Alpine image.
+	DotnetMusl = "linux-musl-x64"
 	// Marker is put on every pod the cover pod annotated, with the time. The reporter reports it.
 	Marker = "impact.ai/auto-covered"
 	// MarkerLabel is the marker as a label, with the value MarkerLabelValue: the uninstall script (scripts/uninstall-

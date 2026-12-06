@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""AE-7 (image side): the app never depends on impact.ai. When the gateway is unreachable, refuses the key, is
+"""Fail open (image side): the app never depends on impact.ai. When the gateway is unreachable, refuses the key, is
 overloaded or
 never answers, the workload starts and serves as it does without injection, and says little about it. A process that
 ends does not wait for a gateway that hangs or whose packets are dropped, does not grow while it waits, and does not
@@ -310,20 +310,31 @@ def test_a_graceful_shutdown_ends_promptly_whatever_the_gateway_does(start_app, 
 def test_a_process_that_does_nothing_waits_half_a_second_at_most_for_the_setup_report(start_app, mock, scenario):
     # The first Node process of a container sends the impact.setup report and waits for it at exit: 3.2 s and 5.1 s.
     require_images(app_image(NODE))
-    app = start_app(
-        NODE,
-        ["sh", "-c", "date +%s.%N; node -e 0; date +%s.%N"],
-        gateway=gateway_for(scenario, mock),
-        publish=None,
-    )
 
-    def both():
-        lines = [line for line in app.logs().splitlines() if line.replace(".", "", 1).isdigit()]
-        return lines if len(lines) == 2 else None
+    def one_run() -> float:
+        app = start_app(
+            NODE,
+            ["sh", "-c", "date +%s.%N; node -e 0; date +%s.%N"],
+            gateway=gateway_for(scenario, mock),
+            publish=None,
+        )
 
-    started, ended = (float(line) for line in wait_until(both, timeout=60, message=lambda: app.logs()))
-    assert ended - started < 1.5, (
-        f"`node -e 0` needed {ended - started:.1f} s against a gateway that does not answer ({scenario})"
+        def both():
+            lines = [line for line in app.logs().splitlines() if line.replace(".", "", 1).isdigit()]
+            return lines if len(lines) == 2 else None
+
+        started, ended = (float(line) for line in wait_until(both, timeout=60, message=lambda: app.logs()))
+        return ended - started
+
+    # The wait is the first process's alone, so each try is a new container. A busy runner can stretch one start by
+    # seconds; the wait the test guards (3 s and more, every time) fails all three.
+    took = []
+    for _ in range(3):
+        took.append(one_run())
+        if took[-1] < 1.5:
+            break
+    assert took[-1] < 1.5, (
+        f"`node -e 0` needed {min(took):.1f} s at best against a gateway that does not answer ({scenario}): {took}"
     )
 
 

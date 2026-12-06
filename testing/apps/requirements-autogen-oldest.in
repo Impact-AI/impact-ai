@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The AutoGen workload (app_autogen.py) on autogen-agentchat and autogen-core 0.6, at the oldest release the package traces
+# (0.6.2, the first whose agents and tools have spans of their own): FastAPI under uvicorn, the agent framework and the
+# OpenAI SDK it calls the model with.
+fastapi==0.136.0  # an older FastAPI: this release pins an older opentelemetry-api, which FastAPI 0.162 does not accept
+uvicorn==0.54.0
+autogen-agentchat==0.6.2
+autogen-ext[openai]==0.6.2

@@ -1,5 +1,5 @@
 {{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
-impact.ai cluster kit {{ .Chart.Version }} is installed in namespace {{ .Release.Namespace }}.
+Impact AI cluster kit {{ .Chart.Version }} is installed in namespace {{ .Release.Namespace }}.
 
 Cluster ID : {{ include "cluster-kit.clusterUID" . }}
 Product    : {{ .Values.product.id }}
@@ -10,6 +10,9 @@ Ingest key : made in this cluster from the install token; it is kept in the Secr
 {{- end }}
 {{- if include "cluster-kit.coverEnabled" . }}
 Coverage   : automatic; workloads impact.ai lists are covered at their next rollout (set per cluster in Cover your AI)
+{{- end }}
+{{- if .Values.forward.enabled }}
+Forwarding : the forward-first gateway relays {{ len (default .Values.forward.ports .Values.forward.routes) }} route(s) at {{ include "cluster-kit.forwardName" . }}.{{ .Release.Namespace }}.svc; point a tracer's address at its port to switch that workload
 {{- end }}
 
 The workloads of this cluster appear in impact.ai within a few minutes (Cover your AI).

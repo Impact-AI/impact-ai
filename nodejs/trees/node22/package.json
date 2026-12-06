@@ -5,24 +5,36 @@
   "description": "What the Node.js image carries for Node 22.15 and later: the OpenTelemetry JavaScript 3.x line (the release train of auto-instrumentations-node 0.82.0) and OpenInference. Resolved to package-lock.json with the integrity hash of every tarball.",
   "license": "Apache-2.0",
   "dependencies": {
-    "@arizeai/openinference-instrumentation-openai": "4.4.2",
+    "@ai-sdk/otel": "1.0.184",
+    "@arizeai/openinference-instrumentation-bedrock": "0.5.12",
+    "@arizeai/openinference-instrumentation-bedrock-agent-runtime": "1.2.10",
+    "@arizeai/openinference-instrumentation-langchain": "4.2.4",
+    "@arizeai/openinference-instrumentation-mcp": "0.2.42",
+    "@arizeai/openinference-instrumentation-openai": "4.7.1",
+    "@arizeai/openinference-instrumentation-openai-agents": "0.4.2",
     "@arizeai/openinference-instrumentation-openai-v4": "npm:@arizeai/openinference-instrumentation-openai@2.3.1",
+    "@aws-sdk/client-bedrock-agent-runtime": "file:../../shims/bedrock-agent-runtime",
+    "@aws-sdk/client-bedrock-runtime": "file:../../shims/bedrock-runtime",
+    "@langchain/core": "file:../../shims/langchain-core",
     "@opentelemetry/api": "1.10.0",
-    "@opentelemetry/context-async-hooks": "3.0.0",
-    "@opentelemetry/core": "3.0.0",
-    "@opentelemetry/instrumentation": "0.300.0",
-    "@opentelemetry/instrumentation-express": "0.72.0",
-    "@opentelemetry/instrumentation-http": "0.300.0",
-    "@opentelemetry/instrumentation-koa": "0.72.0",
-    "@opentelemetry/resources": "3.0.0",
-    "@opentelemetry/sdk-trace": "3.0.0",
+    "@opentelemetry/context-async-hooks": "3.1.1",
+    "@opentelemetry/core": "3.1.1",
+    "@opentelemetry/instrumentation": "0.301.2",
+    "@opentelemetry/instrumentation-express": "0.73.0",
+    "@opentelemetry/instrumentation-http": "0.301.2",
+    "@opentelemetry/instrumentation-koa": "0.73.0",
+    "@opentelemetry/resources": "3.1.1",
+    "@opentelemetry/sdk-trace": "3.1.1",
+    "@traceloop/instrumentation-mcp": "0.27.0",
+    "ai": "file:../../shims/ai",
     "openai": "file:../../shims/openai"
   },
   "overrides": {
     "@opentelemetry/api": "1.10.0",
-    "@opentelemetry/instrumentation": "0.300.0",
+    "@opentelemetry/instrumentation": "0.301.2",
     "@arizeai/openinference-instrumentation-openai-v4": {
       "@opentelemetry/core": "2.12.0"
-    }
+    },
+    "ai": "$ai"
   }
 }

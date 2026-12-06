@@ -20,7 +20,9 @@ const (
 // Review is the part of an AdmissionReview the cover pod reads. It is a decode target of a pod being created, which
 // holds environment values, container arguments and Secret references the cover pod must never see: so it declares
 // no field for any of them, and the maps of labels and annotations (keyed) keep every key but the value of only the
-// two keys the decision reads.
+// two keys the decision reads. The one exception is the exporter settings of a workload that Copy to impact.ai
+// switches: envList keeps the value of the few variables in CopyVariables that name where a tracer exports to, and the
+// name of no other.
 type Review struct {
 	APIVersion string   `json:"apiVersion"`
 	Kind       string   `json:"kind"`
@@ -35,7 +37,16 @@ type Request struct {
 	DryRun    bool   `json:"dryRun"`
 	Object    struct {
 		Metadata Metadata `json:"metadata"`
+		Spec     struct {
+			Containers []specContainer `json:"containers"`
+		} `json:"spec"`
 	} `json:"object"`
+}
+
+// specContainer is a container of the pod being created: its name and its exporter settings, nothing else.
+type specContainer struct {
+	Name string  `json:"name"`
+	Env  envList `json:"env"`
 }
 
 // Metadata is the metadata of the pod being created.
@@ -111,7 +122,12 @@ func (r Review) Pod() Pod {
 	for _, o := range meta.OwnerReferences {
 		owners = append(owners, OwnerRef{Kind: o.Kind, Name: o.Name, Controller: o.Controller})
 	}
+	containers := make([]PodContainer, 0, len(r.Request.Object.Spec.Containers))
+	for i, c := range r.Request.Object.Spec.Containers {
+		containers = append(containers, PodContainer{Index: i, Name: c.Name, Env: c.Env.vars, HasEnv: c.Env.present})
+	}
 	return Pod{
+		Containers:  containers,
 		Namespace:   namespace,
 		Labels:      meta.Labels,
 		Annotations: meta.Annotations,
@@ -179,7 +195,7 @@ func (h *webhook) mutate(w http.ResponseWriter, r *http.Request) {
 	out.Response.UID = review.Request.UID
 	out.Response.Allowed = true
 	if review.Request.Operation == "CREATE" {
-		if decision := h.decider.Decide(review.Pod()); len(decision.Ops) > 0 {
+		if decision := h.decider.DecideContext(r.Context(), review.Pod()); len(decision.Ops) > 0 {
 			if patch, err := MarshalPatch(decision.Ops); err == nil {
 				out.Response.PatchType, out.Response.Patch = "JSONPatch", patch
 			}

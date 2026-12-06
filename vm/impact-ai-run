@@ -1,0 +1,55 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+
+# impact.ai on a virtual machine: start a service with the kit's package for its language.
+#
+#   impact-ai-run [--service-name NAME] [--language python|node] -- COMMAND [ARGUMENT ...]
+#
+# Put it in the service's start command (a systemd unit's ExecStart, a supervisor's command) in front of the command it
+# runs. It sets what the Operator sets for a pod: the language's start setting, the address of the collector on this
+# machine and the service's name, then runs the command in its place: same process, same arguments, same everything else.
+# Nothing here fails the service: a package that is not there, or a language it does not know, runs the command as it was.
+
+prefix="${IMPACT_AI_PREFIX:-/opt/impact-ai}"
+service=""
+language=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --service-name) service="${2:-}"; shift 2 ;;
+    --language) language="${2:-}"; shift 2 ;;
+    --) shift; break ;;
+    *) break ;;
+  esac
+done
+[ "$#" -gt 0 ] || { echo "usage: impact-ai-run [--service-name NAME] [--language python|node] -- COMMAND [ARGUMENT ...]" >&2; exit 2; }
+
+if [ -z "$language" ]; then
+  case "${1##*/}" in
+    python|python[0-9]*) language=python ;;
+    node|node[0-9]*|nodejs) language=node ;;
+  esac
+fi
+
+case "$language" in
+  python)
+    root="$prefix/payload/python"
+    if [ -d "$root/opentelemetry/instrumentation/auto_instrumentation" ]; then
+      ours="$root/opentelemetry/instrumentation/auto_instrumentation:$root"
+      export PYTHONPATH="$ours${PYTHONPATH:+:$PYTHONPATH}"
+    fi
+    ;;
+  node)
+    root="$prefix/payload/nodejs"
+    if [ -f "$root/autoinstrumentation.js" ]; then
+      export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require $root/autoinstrumentation.js"
+    fi
+    ;;
+esac
+
+if [ -n "$language" ]; then
+  export IMPACT_OTLP_ENDPOINT="${IMPACT_OTLP_ENDPOINT:-http://127.0.0.1:4318}"
+  if [ -n "$service" ]; then
+    export OTEL_RESOURCE_ATTRIBUTES="${OTEL_RESOURCE_ATTRIBUTES:+$OTEL_RESOURCE_ATTRIBUTES,}service.name=$service"
+  fi
+fi
+exec "$@"

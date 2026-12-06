@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""AE-15 automatic coverage, the uninstall that undoes it (AE-8), and the Node.js part of AE-20: what `helm template`
+"""Automatic coverage, the uninstall that undoes it, and the chart's part of Node.js coverage: what `helm template`
 produces, without a cluster.
 
 The cover pod adds the injection annotation to the pods of the workloads impact.ai lists, as they are created: no
@@ -20,7 +20,17 @@ from pathlib import Path
 
 import pytest
 import yaml
-from test_chart import CHART, CI_VALUES, find, helm, kinds, pod_specs, unknown_fields
+from test_chart import (
+    CHART,
+    CI_VALUES,
+    find,
+    helm,
+    kinds,
+    language_switches,
+    operator_languages,
+    pod_specs,
+    unknown_fields,
+)
 from test_chart_exchange import TOKEN, render, token_install
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,6 +38,10 @@ OPT_OUT = "impact.ai/opt-out"
 OPENSSL = shutil.which("openssl") or "openssl"
 NODEJS_DIGEST = "sha256:" + "c" * 64
 NODEJS = ("images.nodejs.tag=v0.0.0-test", f"images.nodejs.digest={NODEJS_DIGEST}")
+JAVA_DIGEST = "sha256:" + "d" * 64
+JAVA = ("images.java.tag=v0.0.0-test", f"images.java.digest={JAVA_DIGEST}")
+DOTNET_DIGEST = "sha256:" + "e" * 64
+DOTNET = ("images.dotnet.tag=v0.0.0-test", f"images.dotnet.digest={DOTNET_DIGEST}")
 
 
 def cover(*sets: str, **kwargs) -> list:
@@ -452,7 +466,7 @@ def test_the_reporter_adds_the_marker_and_the_labels_only_when_the_cover_pod_or_
     assert "--cover-fields" in reporter_args(cover("operator.install=false"))
 
 
-# --- the uninstall that undoes it (AE-8) -------------------------------------------------------------------------
+# --- the uninstall that undoes it -------------------------------------------------------------------------------
 
 
 def uninstall_args(documents: list) -> list[str]:
@@ -586,19 +600,22 @@ def test_the_hook_objects_of_the_covered_uninstall_all_go_when_it_is_done():
         )
 
 
-# --- Node.js (AE-20, the chart's part) ------------------------------------------------------------------------------
+# --- Node.js (the chart's part) ------------------------------------------------------------------------------------
 
 
 def operator_args(documents: list) -> list[str]:
     return find(documents, "Deployment", "impact-ai-operator")["spec"]["template"]["spec"]["containers"][0]["args"]
 
 
-def test_the_operator_injects_node_and_python_and_nothing_else():
-    args = operator_args(render())
-    assert "--enable-nodejs-instrumentation=true" in args
-    for language in ("java", "dotnet", "apache-httpd"):
-        assert f"--enable-{language}-instrumentation=false" in args
-    assert not [a for a in args if a.startswith(("--enable-go", "--enable-nginx"))]
+def test_the_operator_injects_python_node_java_and_dotnet_and_nothing_else():
+    switches = language_switches(operator_args(render()))
+    assert {language for language, value in switches.items() if value == "true"} == {
+        "python",
+        "nodejs",
+        "java",
+        "dotnet",
+    }
+    assert set(switches) == operator_languages(), "every language the Operator can inject is switched by name"
 
 
 def test_the_node_image_is_in_the_instrumentation_once_the_release_has_one():
@@ -615,8 +632,9 @@ def test_node_gets_the_gateway_and_the_operators_defaults_are_suppressed_as_for_
     spec = find(render(*NODEJS), "Instrumentation")["spec"]
     python, nodejs = ({e["name"]: e for e in spec[language]["env"]} for language in ("python", "nodejs"))
     assert nodejs["IMPACT_OTLP_ENDPOINT"] == python["IMPACT_OTLP_ENDPOINT"]
+    assert nodejs["IMPACT_TRUST_CALLER_BAGGAGE"] == python["IMPACT_TRUST_CALLER_BAGGAGE"]
     assert set(nodejs) == set(python)
-    for name in set(nodejs) - {"IMPACT_OTLP_ENDPOINT"}:
+    for name in set(nodejs) - {"IMPACT_OTLP_ENDPOINT", "IMPACT_TRUST_CALLER_BAGGAGE"}:
         ref = nodejs[name]["valueFrom"]["configMapKeyRef"]
         assert ref["optional"] is True and "value" not in nodejs[name]
 
@@ -635,4 +653,94 @@ def test_the_node_image_follows_the_mirror_and_is_pinned_by_digest():
 
 def test_node_is_not_injected_when_another_injector_owns_the_cluster():
     documents = render(*NODEJS, "operator.install=false")
+    assert "Instrumentation" not in kinds(documents)
+
+
+# --- Java and .NET (the chart's part) -------------------------------------------------------------------------------
+
+
+def test_java_and_dotnet_are_in_the_instrumentation_once_the_release_has_their_images():
+    spec = find(render(), "Instrumentation")["spec"]
+    assert "java" not in spec and "dotnet" not in spec, "a chart without their images injects neither"
+    spec = find(render(*JAVA, *DOTNET), "Instrumentation")["spec"]
+    assert set(spec) == {"imagePullPolicy", "initContainerSecurityContext", "python", "java", "dotnet"}
+    assert spec["java"]["image"] == f"ghcr.io/impact-ai/autoinstrumentation-java:v0.0.0-test@{JAVA_DIGEST}"
+    assert spec["dotnet"]["image"] == f"ghcr.io/impact-ai/autoinstrumentation-dotnet:v0.0.0-test@{DOTNET_DIGEST}"
+    # the Java section names its limits `resources`, the .NET section `resourceRequirements`, as the CRD does
+    assert spec["java"]["resources"]["limits"]["memory"] == "64Mi" and "resourceRequirements" not in spec["java"]
+    assert spec["dotnet"]["resourceRequirements"]["limits"]["memory"] == "256Mi" and "resources" not in spec["dotnet"]
+    assert spec["java"]["volumeLimitSize"] == "200Mi" and spec["dotnet"]["volumeLimitSize"] == "512Mi"
+    # each language alone
+    assert set(find(render(*JAVA), "Instrumentation")["spec"]) >= {"java"}
+    assert "dotnet" not in find(render(*JAVA), "Instrumentation")["spec"]
+    assert "java" not in find(render(*DOTNET), "Instrumentation")["spec"]
+
+
+def test_java_gets_the_gateway_and_the_operators_defaults_are_suppressed_as_for_python():
+    spec = find(render(*JAVA), "Instrumentation")["spec"]
+    python, java = ({e["name"]: e for e in spec[language]["env"]} for language in ("python", "java"))
+    assert java == python
+
+
+def test_dotnet_gets_the_gateway_the_kits_hook_first_and_only_spans():
+    spec = find(render(*DOTNET), "Instrumentation")["spec"]
+    env = {e["name"]: e for e in spec["dotnet"]["env"]}
+    python = {e["name"]: e for e in spec["python"]["env"]}
+    assert env["IMPACT_OTLP_ENDPOINT"] == python["IMPACT_OTLP_ENDPOINT"]
+    # The Operator appends the upstream agent's hook to this value, so the kit's hook runs first, from the payload's
+    # directory (dotnet/Dockerfile puts it there).
+    assert env["DOTNET_STARTUP_HOOKS"]["value"] == "/otel-auto-instrumentation-dotnet/impact/Impact.StartupHook.dll"
+    # metrics and logs are off: only spans leave the pod
+    assert env["OTEL_METRICS_EXPORTER"] == {"name": "OTEL_METRICS_EXPORTER", "value": "none"}
+    assert env["OTEL_LOGS_EXPORTER"] == {"name": "OTEL_LOGS_EXPORTER", "value": "none"}
+    assert env["OTEL_DOTNET_AUTO_METRICS_ENABLED"]["value"] == env["OTEL_DOTNET_AUTO_LOGS_ENABLED"]["value"] == "false"
+    # the scope of the Python image: request roots and HTTP calls, no other instrumentation of the agent
+    enabled = {
+        name
+        for name, e in env.items()
+        if name.startswith("OTEL_DOTNET_AUTO_TRACES_")
+        and name.endswith("_INSTRUMENTATION_ENABLED")
+        and e["value"] == "true"
+    }
+    assert env["OTEL_DOTNET_AUTO_TRACES_INSTRUMENTATION_ENABLED"]["value"] == "false"
+    assert enabled == {
+        "OTEL_DOTNET_AUTO_TRACES_ASPNETCORE_INSTRUMENTATION_ENABLED",
+        "OTEL_DOTNET_AUTO_TRACES_HTTPCLIENT_INSTRUMENTATION_ENABLED",
+    }
+    # the settings that put content on the spans of the libraries named above
+    for name in (
+        "SEMANTICKERNEL_EXPERIMENTAL_GENAI_ENABLE_OTEL_DIAGNOSTICS",
+        "SEMANTICKERNEL_EXPERIMENTAL_GENAI_ENABLE_OTEL_DIAGNOSTICS_SENSITIVE",
+        "OPENAI_EXPERIMENTAL_ENABLE_OPEN_TELEMETRY",
+    ):
+        assert env[name]["value"] == "true", name
+    # the activity sources of the libraries the image names, and no other
+    sources = env["OTEL_DOTNET_AUTO_TRACES_ADDITIONAL_SOURCES"]["value"].split(",")
+    assert sources == ["Experimental.Microsoft.Extensions.AI", "Microsoft.SemanticKernel.Diagnostics", "OpenAI.*"]
+    assert env["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"]["value"] == "true"
+    # the variables the Operator would default are optional references to a key that does not exist, as for Python
+    for name in ("OTEL_TRACES_EXPORTER", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_SERVICE_NAME"):
+        ref = env[name]["valueFrom"]["configMapKeyRef"]
+        assert ref["optional"] is True and "value" not in env[name]
+    # nothing in it carries a secret or a value of the workload's: every plain value is a fixed word or a name
+    assert "OTEL_EXPORTER_OTLP_HEADERS" not in env
+
+
+def test_the_instrumentation_with_java_and_dotnet_uses_fields_its_crd_defines():
+    crd = yaml.safe_load((CHART / "crds" / "instrumentations.opentelemetry.io.yaml").read_text())
+    schema = crd["spec"]["versions"][0]["schema"]["openAPIV3Schema"]
+    spec = find(render(*NODEJS, *JAVA, *DOTNET), "Instrumentation")["spec"]
+    assert unknown_fields(schema, {"spec": spec}) == []
+
+
+def test_the_java_and_dotnet_images_follow_the_mirror_and_are_pinned_by_digest():
+    spec = find(render(*JAVA, *DOTNET, "global.imageRegistry=registry.example.com/mirror"), "Instrumentation")["spec"]
+    assert spec["java"]["image"].startswith("registry.example.com/mirror/impact-ai/autoinstrumentation-java:")
+    assert spec["java"]["image"].endswith(f"@{JAVA_DIGEST}")
+    assert spec["dotnet"]["image"].startswith("registry.example.com/mirror/impact-ai/autoinstrumentation-dotnet:")
+    assert spec["dotnet"]["image"].endswith(f"@{DOTNET_DIGEST}")
+
+
+def test_java_and_dotnet_are_not_injected_when_another_injector_owns_the_cluster():
+    documents = render(*JAVA, *DOTNET, "operator.install=false")
     assert "Instrumentation" not in kinds(documents)

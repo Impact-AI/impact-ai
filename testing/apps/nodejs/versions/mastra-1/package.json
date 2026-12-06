@@ -1,0 +1,10 @@
+{
+  "name": "fixture-mastra-1",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@mastra/core": "1.86.0",
+    "@mastra/observability": "1.24.3",
+    "zod": "4.6.7"
+  }
+}

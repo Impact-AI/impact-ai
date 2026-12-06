@@ -22,6 +22,9 @@ const DEFAULTS = {
   OTEL_METRICS_EXPORTER: 'none',
   // Anthropic's own SDK spans (0.134 and later) carry the prompt and the answer on the span, as the other routes do.
   ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE: 'content',
+  // Google's Agent Development Kit writes prompts and answers on its spans only when this says so (its own default is none);
+  // the libraries that read it read it the same way (the Python package sets it too).
+  OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: 'SPAN_ONLY',
 };
 
 const CONTENT_MODE = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT';

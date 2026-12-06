@@ -1,0 +1,18 @@
+{
+  "format": "impact-release-action-versions/v1",
+  "latest": "v1.1.0",
+  "versions": [
+    {
+      "version": "v1.0.0",
+      "date": "2026-11-24",
+      "security": false,
+      "summary": "The release steps of an impact.ai agent on Azure as one action: prepare, deploy, reconcile and finish."
+    },
+    {
+      "version": "v1.1.0",
+      "date": "2026-11-25",
+      "security": false,
+      "summary": "Adds kind application: the steps around an application's own Development and Production workflows, which name the version and confirm what was deployed. The agent's steps are unchanged."
+    }
+  ]
+}

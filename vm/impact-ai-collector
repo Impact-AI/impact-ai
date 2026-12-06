@@ -1,0 +1,48 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+
+# impact.ai on a virtual machine: what the collector service runs. It reads the ingest key, finds the machine's placement,
+# and runs the collector with the kit's configuration in the place of this script. The key reaches only this process:
+#
+#   * from a file that only root can read, which systemd hands to the service as a credential
+#     ($CREDENTIALS_DIRECTORY/ingest-key), or
+#   * from the customer's own secret in AWS Secrets Manager, read with the instance profile (IMPACT_KEY_SECRET).
+#
+# The placement (host.id, the account and the region) comes from the instance metadata service when the machine has one
+# (IMDSv2); a machine without it reports none, and the service starts all the same.
+
+prefix="${IMPACT_AI_PREFIX:-/opt/impact-ai}"
+# The settings come from the service's EnvironmentFile (/etc/impact-ai/collector.env): systemd puts them in the environment.
+
+key=""
+if [ -n "${CREDENTIALS_DIRECTORY:-}" ] && [ -r "$CREDENTIALS_DIRECTORY/ingest-key" ]; then
+  key="$(cat "$CREDENTIALS_DIRECTORY/ingest-key")"
+elif [ -n "${IMPACT_KEY_FILE:-}" ] && [ -r "$IMPACT_KEY_FILE" ]; then
+  key="$(cat "$IMPACT_KEY_FILE")"
+elif [ -n "${IMPACT_KEY_SECRET:-}" ]; then
+  key="$("$prefix/bin/impact-reporter" fetch-key --secret-name "$IMPACT_KEY_SECRET" --region "${AWS_REGION:-}")" || key=""
+fi
+if [ -z "$key" ]; then
+  echo "impact-ai-collector: no ingest key (a file that only root can read, or IMPACT_KEY_SECRET with an instance profile)" >&2
+  exit 1
+fi
+IMPACT_INGEST_KEY="$key"
+export IMPACT_INGEST_KEY
+
+if [ "${IMPACT_PLACEMENT:-imds}" = imds ] && command -v curl >/dev/null 2>&1; then
+  imds="${IMPACT_IMDS:-http://169.254.169.254}"
+  token="$(curl -fsS -m 2 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' "$imds/latest/api/token" 2>/dev/null)" || token=""
+  if [ -n "$token" ]; then
+    document="$(curl -fsS -m 2 -H "X-aws-ec2-metadata-token: $token" "$imds/latest/dynamic/instance-identity/document" 2>/dev/null)" || document=""
+    field() { printf '%s' "$document" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -n 1; }
+    if [ -n "$document" ]; then
+      export IMPACT_HOST_ID="${IMPACT_HOST_ID:-$(field instanceId)}"
+      export IMPACT_CLOUD_ACCOUNT_ID="${IMPACT_CLOUD_ACCOUNT_ID:-$(field accountId)}"
+      export IMPACT_CLOUD_REGION="${IMPACT_CLOUD_REGION:-$(field region)}"
+      export IMPACT_CLOUD_PROVIDER="${IMPACT_CLOUD_PROVIDER:-aws}"
+      export IMPACT_CLOUD_PLATFORM="${IMPACT_CLOUD_PLATFORM:-aws_ec2}"
+    fi
+  fi
+fi
+
+exec "$prefix/bin/otelcol" --config="$prefix/share/collector.yaml"

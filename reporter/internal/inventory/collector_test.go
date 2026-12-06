@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/impact-ai/impact-ai-k8s/reporter/internal/injector"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/injector"
 )
 
 func wl(s *Snapshot) []string { return keys(s) }
@@ -431,7 +431,7 @@ func TestSnapshotJSONShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &top); err != nil {
 		t.Fatal(err)
 	}
-	wantTop := []string{"schema", "cluster", "reporter", "observedAt", "sequence", "workloads"}
+	wantTop := []string{"schema", "cluster", "reporter", "observedAt", "sequence", "workloads", "services"}
 	for _, k := range wantTop {
 		if _, ok := top[k]; !ok {
 			t.Errorf("missing top-level field %q", k)
@@ -480,8 +480,8 @@ func TestSnapshotJSONShape(t *testing.T) {
 	}
 }
 
-// AE-3: no secret leaves the cluster.
-func TestAE3NoSecretLeavesTheCluster(t *testing.T) {
+// No secret leaves the cluster.
+func TestNoSecretLeavesTheCluster(t *testing.T) {
 	f := newFake(t)
 	lastApplied := `{"apiVersion":"apps/v1","kind":"Deployment","spec":{"template":{"spec":{"containers":[{"name":"app","env":[{"name":"OPENAI_API_KEY","value":"` + fakeKey + `"}]}]}}}}`
 	noisy := func(extra ...func(obj)) obj {

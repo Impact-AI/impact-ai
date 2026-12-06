@@ -294,6 +294,76 @@
         }
       ]
     },
-    { "name": "a null schema", "valid": false, "patch": [{ "set": "schema", "value": null }] }
+    { "name": "a null schema", "valid": false, "patch": [{ "set": "schema", "value": null }] },
+    {
+      "name": "an AWS account and region instead of a cluster",
+      "valid": true,
+      "patch": [
+        { "remove": "cluster" },
+        {
+          "set": "target",
+          "value": { "kind": "aws", "accountId": "111122223333", "region": "eu-central-1" }
+        }
+      ]
+    },
+    {
+      "name": "both a cluster and a target",
+      "valid": false,
+      "patch": [
+        {
+          "set": "target",
+          "value": { "kind": "aws", "accountId": "111122223333", "region": "eu-central-1" }
+        }
+      ]
+    },
+    {
+      "name": "a target of another kind",
+      "valid": false,
+      "patch": [
+        { "remove": "cluster" },
+        {
+          "set": "target",
+          "value": { "kind": "lambda", "accountId": "111122223333", "region": "eu-central-1" }
+        }
+      ]
+    },
+    {
+      "name": "a target whose account is not 12 digits",
+      "valid": false,
+      "patch": [
+        { "remove": "cluster" },
+        {
+          "set": "target",
+          "value": { "kind": "aws", "accountId": "11112222333", "region": "eu-central-1" }
+        }
+      ]
+    },
+    {
+      "name": "a target whose region is not a region",
+      "valid": false,
+      "patch": [
+        { "remove": "cluster" },
+        {
+          "set": "target",
+          "value": { "kind": "aws", "accountId": "111122223333", "region": "Frankfurt" }
+        }
+      ]
+    },
+    {
+      "name": "a target with a member the contract does not name",
+      "valid": false,
+      "patch": [
+        { "remove": "cluster" },
+        {
+          "set": "target",
+          "value": {
+            "kind": "aws",
+            "accountId": "111122223333",
+            "region": "eu-central-1",
+            "name": "x"
+          }
+        }
+      ]
+    }
   ]
 }

@@ -1,16 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""AE-18: AI gateways. The calls that pass through a LiteLLM proxy or a Portkey gateway arrive at the kit's gateway
+"""AI gateways. The calls that pass through a LiteLLM proxy or a Portkey gateway arrive at the kit's gateway
 collector as spans with content, attributed to the gateway, once the one setting is made.
 
-The setting is gateways/settings.json: the text Cover your AI shows (the monorepo vendors that file), with {gateway},
-{namespace} and {name} where it puts the kit's collector and the gateway's workload. The tests render it with the mock
-as the collector and run the real gateway images, pinned by digest, against the mock as the model provider.
+The setting is gateways/settings.json: the text Cover your AI shows (the impact.ai service vendors that file), with
+{gateway}, {namespace} and {name} where it puts the kit's collector and the gateway's workload. A gateway outside a
+cluster with the kit takes its `direct` form instead, with {endpoint} and {key} where it puts impact.ai's ingest and the
+gateway's own key, and each content mode replaces the content line with its `contentLines` entry. The tests render it
+with the mock as the collector (or as ingest) and run the real gateway images, pinned by digest, against the mock as the
+model provider.
 
   LiteLLM  `callbacks: ["otel"]` and four variables. It adds /v1/traces to OTEL_ENDPOINT itself, and puts
            OTEL_RESOURCE_ATTRIBUTES on its spans. The content is on the span only with
-           OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only (the value `true` means log events, which
-           ingest does not take). Since 1.108 it refuses to start without a master key.
+           OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only (the value `true` writes it as log events
+           instead). Since 1.108 it refuses to start without a master key.
   Portkey  the open-source image carries no OpenTelemetry export at all; the environment block is the one Portkey
            documents for its Enterprise and self-hosted edition, whose image is not public: the row for a Portkey
            gateway says so.
@@ -36,11 +39,17 @@ PROMPT, ANSWER = "hi there", "Hello from the stub."
 NAMESPACE, WORKLOAD = "ai-gateway", "litellm"
 
 
-def rendered(name: str, *, gateway: str, workload: str = WORKLOAD) -> tuple[str | None, dict[str, str]]:
-    """The gateway's setting as Cover your AI shows it: its configuration fragment and its environment variables."""
+def rendered(
+    name: str, *, gateway: str, workload: str = WORKLOAD, key: str | None = None, mode: str = "full"
+) -> tuple[str | None, dict[str, str]]:
+    """The gateway's setting as Cover your AI shows it: its configuration fragment and its environment variables. With a
+    key, the `direct` form a gateway without the kit takes, sending to `gateway` as impact.ai's ingest; `mode` is the
+    product's content mode."""
     entry = SETTINGS["gateways"][name]
-    values = {"gateway": gateway, "namespace": NAMESPACE, "name": workload}
-    env = {key: value.format(**values) for key, value in entry["env"].items()}
+    values = {"gateway": gateway, "namespace": NAMESPACE, "name": workload, "endpoint": gateway, "key": key or ""}
+    template = entry["direct"]["env"] if key is not None else entry["env"]
+    env = {name: value.format(**values) for name, value in template.items()}
+    env.update((entry.get("contentLines") or {}).get(mode, {}))
     return entry["configYaml"], env
 
 
@@ -132,9 +141,9 @@ def litellm(network, mock, tmp_path):
     """Start the pinned LiteLLM proxy with the setting as Cover your AI shows it, routing gpt-4o-mini to the mock."""
     started: list[Container] = []
 
-    def start(env: dict[str, str] | None = None) -> Container:
+    def start(env: dict[str, str] | None = None, *, key: str | None = None, mode: str = "full") -> Container:
         ensure(LITELLM)
-        fragment, variables = rendered("litellm", gateway=mock.internal_url)
+        fragment, variables = rendered("litellm", gateway=mock.internal_url, key=key, mode=mode)
         config = (
             "model_list:\n"
             "  - model_name: gpt-4o-mini\n"
@@ -174,6 +183,15 @@ def test_the_settings_text_names_the_images_it_is_for():
         assert all("{" not in word for word in entry["imageNames"])
         for value in entry["env"].values():
             assert not [name for name in ("{gateway}", "{namespace}", "{name}") if value.count(name) > 1]
+        direct = entry.get("direct")
+        if direct:
+            values = list(direct["env"].values())
+            # The gateway's own key, once, in the header its exporter sends; never in the endpoint (it would be logged).
+            assert sum(value.count("{key}") for value in values) == 1
+            assert direct["env"]["OTEL_HEADERS"] == "Authorization=Bearer {key}"
+            assert direct["env"]["OTEL_ENDPOINT"] == "{endpoint}"
+        for lines in (entry.get("contentLines") or {}).values():
+            assert set(lines) <= set(entry["env"]) and (not direct or set(lines) <= set(direct["env"]))
 
 
 @pytest.mark.gateways
@@ -209,7 +227,7 @@ def test_litellm_with_the_one_setting_sends_its_calls_with_content_attributed_to
     for span in otlp_spans(mock):
         assert span["resource"]["k8s.namespace.name"] == NAMESPACE, span["resource"]
         assert span["resource"]["k8s.deployment.name"] == WORKLOAD, span["resource"]
-    # no log events: ingest takes none
+    # no log events: the content is on the span
     assert mock.requests("/v1/logs") == []
 
 
@@ -245,3 +263,35 @@ def test_the_open_source_portkey_gateway_exports_nothing_with_the_documented_env
             assert mock.requests(path) == [], path
     finally:
         gateway.stop()
+
+
+@pytest.mark.gateways
+def test_litellm_without_the_kit_sends_straight_to_ingest_with_its_own_key(litellm, mock):
+    """The direct form: the endpoint is impact.ai's ingest and the key goes in OTEL_HEADERS as `Authorization=Bearer
+    <key>`, with a literal space (version 1 sends a `%20` undecoded, and ingest refuses that header)."""
+    key = f"impact_test_{uuid.uuid4().hex}{uuid.uuid4().hex[:11]}"
+    mock.control(require_key=key)
+    gateway = litellm(key=key)
+    assert chat(gateway, gateway.extra["key"])[0] == 200
+    wait_until(lambda: model_spans(mock), timeout=60, message=lambda: f"a model span\n{gateway.logs()[-2000:]}")
+    exports = mock.requests("/v1/traces")
+    assert exports and all(
+        record["headers"].get("authorization", record["headers"].get("Authorization")) == f"Bearer {key}"
+        for record in exports
+    )
+    carrying = [s for s in model_spans(mock) if "gen_ai.input.messages" in s["attrs"]]
+    assert carrying and PROMPT in carrying[0]["attrs"]["gen_ai.input.messages"]
+
+
+@pytest.mark.gateways
+def test_litellm_on_metadata_only_sends_no_content(litellm, mock):
+    """The content line of a product on Metadata only: the spans keep the model and tokens, and carry no messages."""
+    gateway = litellm(mode="metadata")
+    assert chat(gateway, gateway.extra["key"])[0] == 200
+    wait_until(lambda: model_spans(mock), timeout=60, message=lambda: f"a model span\n{gateway.logs()[-2000:]}")
+    spans = model_spans(mock)
+    assert any(s["attrs"].get("gen_ai.usage.input_tokens") == 7 for s in spans)
+    for span in spans:
+        assert "gen_ai.input.messages" not in span["attrs"] and "gen_ai.output.messages" not in span["attrs"], span[
+            "attrs"
+        ]

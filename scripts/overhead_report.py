@@ -27,20 +27,29 @@ MEASURES = {
     "kit.overhead_start_s": "startSeconds",
 }
 FIELDS = {"cpu_ms_per_call": "cpuMsPerCall", "memory_mib": "memoryMiB", "start_s": "startSeconds"}
-NAMES = {"python": "Python", "node": "Node.js"}
-SERVERS = {"express": "Express"}
+NAMES = {"python": "Python", "node": "Node.js", "java": "Java", "dotnet": ".NET"}
+SERVERS = {"express": "Express", "httpserver": "the JDK's HTTP server", "aspnetcore": "ASP.NET Core"}
 
 
 def label(record: dict) -> str:
     server = SERVERS.get(record["server"], record["server"])
-    return f"{NAMES[record['runtime']]} {record['version']}, {server}"
+    calls = f", calling {record['library']}" if record.get("library") else ""
+    return f"{NAMES[record['runtime']]} {record['version']}, {server}{calls}"
 
 
 def load(directory: Path) -> list[dict]:
     records = [json.loads(path.read_text()) for path in sorted((directory / "combos").glob("*.json"))]
     if not records:
         raise SystemExit(f"no records in {directory / 'combos'}: run the overhead measurements first (make overhead)")
-    return sorted(records, key=lambda r: (r["runtime"], [int(part) for part in r["version"].split(".")], r["server"]))
+    return sorted(
+        records,
+        key=lambda r: (
+            r["runtime"],
+            [int(part) for part in r["version"].split(".")],
+            r["server"],
+            r.get("library") or "",
+        ),
+    )
 
 
 def summarize(records: list[dict], version: str) -> dict:
@@ -58,15 +67,23 @@ def summarize(records: list[dict], version: str) -> dict:
             }
         )
     worst = {key: max(c[key] for c in combos) for key in BUDGET}
+    # The JVM and .NET have budgets of their own for memory and start time (python/tests/overhead/gate.py): by runtime,
+    # where it differs.
+    budgets: dict[str, dict[str, float]] = {}
+    for record in records:
+        if record.get("budget"):
+            budgets[record["runtime"]] = {FIELDS[metric]: value for metric, value in record["budget"].items()}
     first = records[0]
     return {
         "schema": SCHEMA,
         "version": version,
         "budget": BUDGET,
+        "budgets": {runtime: budget for runtime, budget in budgets.items() if budget != BUDGET},
         "method": {
             "rounds": first["rounds"],
             "calls": first["calls"],
-            "warmup": first["warmup"],
+            "warmup": min(r["warmup"] for r in records),
+            "jitWarmup": max(r["warmup"] for r in records),
             "pinned": all(r["machine"]["pinned"] for r in records),
             "pinnedRuntimes": sorted({r["runtime"] for r in records if r["machine"]["pinned"]}),
             "unpinnedRuntimes": sorted({r["runtime"] for r in records if not r["machine"]["pinned"]}),
@@ -97,6 +114,8 @@ def render(summary: dict) -> str:
     ]
     rows.append(row("Worst of these", worst["cpuMsPerCall"], worst["memoryMiB"], worst["startSeconds"]))
     rows.append(row("Budget", budget["cpuMsPerCall"], budget["memoryMiB"], budget["startSeconds"]))
+    for runtime, own in summary.get("budgets", {}).items():
+        rows.append(row(f"Budget, {NAMES[runtime]}", own["cpuMsPerCall"], own["memoryMiB"], own["startSeconds"]))
     pinned, free = (" and ".join(NAMES[r] for r in method[key]) for key in ("pinnedRuntimes", "unpinnedRuntimes"))
     if not free:
         pinned = ", each pinned to a core of its own"
@@ -122,13 +141,25 @@ def render(summary: dict) -> str:
         "What a workload costs more with the instrumentation injected than the same workload without it, measured by "
         "this release's build on the images it publishes. The budget, which the build enforces, is "
         f"+{budget['cpuMsPerCall']:g} ms of CPU per model call, +{budget['memoryMiB']:g} MiB of memory and "
-        f"+{budget['startSeconds']:g} s to start.\n\n"
+        f"+{budget['startSeconds']:g} s to start"
+        + "".join(
+            f"; for {NAMES[runtime]} it is +{own['memoryMiB']:g} MiB and +{own['startSeconds']:g} s, as it loads more"
+            for runtime, own in summary.get("budgets", {}).items()
+        )
+        + ".\n\n"
         "| Workload | CPU per model call | Memory | Start | Init copy | |\n|---|---|---|---|---|---|\n"
         + "\n".join(rows)
         + "\n\n## How it is measured\n\n"
         "Each workload is a small web service that calls a model provider (a mock) on every request. In each of "
         f"{method['rounds']} rounds the service without injection and the same service with the payload injected run "
-        f"side by side{pinned}. After {method['warmup']} warm-up calls, {method['calls']} calls are made to each, and "
+        f"side by side{pinned}. After {method['warmup']} warm-up calls"
+        + (
+            f" ({method['jitWarmup']} for a Java or .NET workload, whose JIT compiler is still compiling what it runs "
+            "after fewer)"
+            if method.get("jitWarmup", method["warmup"]) != method["warmup"]
+            else ""
+        )
+        + f", {method['calls']} calls are made to each, and "
         "the container's cgroup is read before and after: CPU is the difference of its CPU time per call (the injected "
         "side's export of its spans included), memory is its working set at the end (the Kubernetes definition: the "
         "cgroup's memory less its inactive file cache). Start is the time from starting the container to its first "

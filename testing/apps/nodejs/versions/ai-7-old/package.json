@@ -1,0 +1,9 @@
+{
+  "name": "fixture-ai-7-old",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "ai": "7.0.0",
+    "@ai-sdk/openai": "4.0.0"
+  }
+}

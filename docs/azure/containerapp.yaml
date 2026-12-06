@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# An Azure Container App covered by the kit's image: an init container copies the language package into an empty volume,
+# the application container starts through it, and a collector sidecar holds the ingest key (a secret of the app, which
+# may itself be a reference to the customer's Key Vault) and forwards to ingest. Apply with
+# `az containerapp update --name <app> --resource-group <group> --yaml containerapp.yaml` after replacing the <...>.
+properties:
+  template:
+    volumes:
+      - name: impact-ai
+        storageType: EmptyDir
+    initContainers:
+      - name: impact-ai-init
+        image: ghcr.io/impact-ai/autoinstrumentation-python:<kit release>
+        command: ["cp", "-r", "/autoinstrumentation/.", "/impact-ai"]
+        volumeMounts:
+          - volumeName: impact-ai
+            mountPath: /impact-ai
+    containers:
+      - name: app
+        image: <your image>
+        env:
+          - name: PYTHONPATH
+            value: /impact-ai/opentelemetry/instrumentation/auto_instrumentation:/impact-ai
+          - name: IMPACT_OTLP_ENDPOINT
+            value: http://localhost:4318
+          - name: OTEL_RESOURCE_ATTRIBUTES
+            value: service.name=<service>
+        volumeMounts:
+          - volumeName: impact-ai
+            mountPath: /impact-ai
+      - name: impact-ai-collector
+        image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector:0.164.0@sha256:28b6d41ac51bff6b41ba5e8fe503569ffb9d6a1ea90f7a78419e86f34e44f750
+        args: ["--config=env:IMPACT_COLLECTOR_CONFIG"]
+        resources:
+          cpu: 0.25
+          memory: 0.5Gi
+        env:
+          - name: IMPACT_INGEST_ENDPOINT
+            value: https://<ingest>
+          - name: IMPACT_INGEST_KEY
+            secretRef: impact-ingest-key
+          - name: IMPACT_CLOUD_PROVIDER
+            value: azure
+          - name: IMPACT_CLOUD_PLATFORM
+            value: azure_container_apps
+          - name: IMPACT_CLOUD_REGION
+            value: <region>
+          - name: IMPACT_COLLECTOR_CONFIG
+            value: "<the contents of collector/config.yaml, comments removed>"
+  configuration:
+    secrets:
+      - name: impact-ingest-key
+        keyVaultUrl: https://<vault>.vault.azure.net/secrets/impact-ai-ingest-key
+        identity: system

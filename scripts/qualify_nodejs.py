@@ -7,7 +7,11 @@
 
 `make qualify` runs the matrix (nodejs/tests/image/test_nodejs_matrix.py) with QUALIFY_DIR set, which makes every cell
 write its answer to a file of its own there instead of comparing it with the committed table, and then runs this. The
-file is sorted, so that a change of one cell shows as a small diff. Standard library only.
+file is sorted, so that a change of one cell shows as a small diff.
+
+A major version of a library can have more than one fixture (the oldest and the newest release the image traces of it):
+their answers are one cell, carrying the newest version, and it traces only where every one of them does. Standard
+library only.
 """
 
 from __future__ import annotations
@@ -31,10 +35,37 @@ def assemble(directory: Path) -> dict:
     for cell in cells:
         if set(cell) != FIELDS:
             raise SystemExit(f"a cell with the fields {sorted(cell)}, expected {sorted(FIELDS)}: {cell}")
-    keys = [key(cell) for cell in cells]
-    if len(keys) != len(set(keys)):
-        raise SystemExit("two cells for the same Node, module system, library and major version")
-    return {"schema": SCHEMA, "cells": sorted(cells, key=key)}
+    return {"schema": SCHEMA, "cells": sorted(merge(cells), key=key)}
+
+
+def version_key(version: str) -> tuple:
+    return tuple(int(part) if part.isdigit() else 0 for part in version.replace("-", ".").split("."))
+
+
+def merge(cells: list[dict]) -> list[dict]:
+    """One cell for every Node, module system, library and major version: the newest version's, traced only if all
+    were."""
+    grouped: dict[tuple, list[dict]] = {}
+    for cell in cells:
+        grouped.setdefault(key(cell), []).append(cell)
+    merged = []
+    for place, group in grouped.items():
+        versions = [cell["version"] for cell in group]
+        if len(versions) != len(set(versions)):
+            raise SystemExit(f"two cells for the same Node, module system, library and version: {place} {versions}")
+        trees = {cell["tree"] for cell in group if cell["tree"]}  # a workload that never reported has none
+        if len(trees) > 1:
+            raise SystemExit(f"cells of one major version with different payload trees: {place}")
+        newest = max(group, key=lambda cell: version_key(cell["version"]))
+        merged.append(
+            {
+                **newest,
+                "tree": next(iter(trees), None),
+                "started": all(cell["started"] for cell in group),
+                "traced": all(cell["traced"] for cell in group),
+            }
+        )
+    return merged
 
 
 def main(argv: list[str]) -> int:

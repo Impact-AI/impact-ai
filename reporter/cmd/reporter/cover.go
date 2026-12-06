@@ -11,11 +11,16 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/impact-ai/impact-ai-k8s/reporter/internal/cover"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/copyroutes"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/cover"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/kube"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/kubesecret"
 )
 
 const (
@@ -43,6 +48,13 @@ type coverConfig struct {
 	StateDir        string
 	PollInterval    time.Duration
 	ShowVersion     bool
+
+	// Copy to impact.ai: the gateway's address (http://<service>.<namespace>.svc, no port), the Secret of routes in
+	// Namespace, and the ports of the gateway's Service the routes may use. Empty CopyGateway leaves it off.
+	CopyGateway string
+	CopyRoutes  string
+	Namespace   string
+	CopyPool    copyroutes.Pool
 }
 
 func parseCover(args []string, getenv func(string) string, stderr io.Writer) (coverConfig, error) {
@@ -65,6 +77,10 @@ func parseCover(args []string, getenv func(string) string, stderr io.Writer) (co
 	certDir := fs.String("cert-dir", str(defaultCoverCertDir, "IMPACT_COVER_CERT_DIR"), "directory with tls.crt and tls.key of the webhook, read again when they change (env IMPACT_COVER_CERT_DIR)")
 	stateDir := fs.String("state-dir", str(defaultCoverStateDir, "IMPACT_COVER_STATE_DIR"), "directory where the last list is kept for a restarted container (env IMPACT_COVER_STATE_DIR)")
 	interval := fs.String("poll-interval", str(defaultCoverPollInterval.String(), "IMPACT_COVER_POLL_INTERVAL"), "time between polls of the list, at least 5s (env IMPACT_COVER_POLL_INTERVAL)")
+	copyGateway := fs.String("copy-gateway", str("", "IMPACT_COPY_GATEWAY"), "switch the workloads of the list's copy entries to the kit's gateway at this address, http://<service>.<namespace>.svc without a port; empty leaves Copy to impact.ai off (env IMPACT_COPY_GATEWAY)")
+	copyRoutes := fs.String("copy-routes-secret", str("", "IMPACT_COPY_ROUTES_SECRET"), "the Secret of --namespace that holds the gateway's routes, which the cover pod adds routes to (env IMPACT_COPY_ROUTES_SECRET)")
+	ownNamespace := fs.String("namespace", str("", "IMPACT_NAMESPACE"), "the namespace of the cover pod and of --copy-routes-secret (env IMPACT_NAMESPACE)")
+	copyPool := fs.String("copy-ports", str(defaultCopyPorts, "IMPACT_COPY_PORTS"), "the ports of the gateway's Service the routes may use, first-last (env IMPACT_COPY_PORTS)")
 	showVersion := fs.Bool("version", false, "print the version and exit")
 	allowInsecureIngest := fs.Bool("allow-insecure-ingest", false, "accept a plain http ingest endpoint that is not on this machine: the key would travel in clear (tests and development only)")
 	if err := fs.Parse(args); err != nil {
@@ -80,6 +96,9 @@ func parseCover(args []string, getenv func(string) string, stderr io.Writer) (co
 		CertDir:         *certDir,
 		StateDir:        *stateDir,
 		ShowVersion:     *showVersion,
+		CopyGateway:     *copyGateway,
+		CopyRoutes:      *copyRoutes,
+		Namespace:       *ownNamespace,
 	}
 	if cfg.ShowVersion {
 		return cfg, nil
@@ -90,6 +109,22 @@ func parseCover(args []string, getenv func(string) string, stderr io.Writer) (co
 	namespace, name, found := strings.Cut(cfg.Instrumentation, "/")
 	if !found || len(namespace) > 63 || !namespacePattern.MatchString(namespace) || len(name) > 253 || !resourcePattern.MatchString(name) {
 		problems = append(problems, fmt.Errorf("instrumentation: want <namespace>/<name>, got %q (set --instrumentation or IMPACT_INSTRUMENTATION)", cfg.Instrumentation))
+	}
+	if cfg.CopyGateway != "" {
+		pool, err := parsePool(*copyPool)
+		u, uerr := url.Parse(cfg.CopyGateway)
+		switch {
+		case uerr != nil || u.Scheme != "http" || u.Host == "" || u.Port() != "" || u.Path != "":
+			problems = append(problems, fmt.Errorf("copy-gateway: want http://<service>.<namespace>.svc without a port, got %q", cfg.CopyGateway))
+		case err != nil:
+			problems = append(problems, err)
+		case cfg.CopyRoutes == "" || len(cfg.CopyRoutes) > 253 || !resourcePattern.MatchString(cfg.CopyRoutes):
+			problems = append(problems, fmt.Errorf("copy-routes-secret: want the name of the Secret that holds the routes, got %q", cfg.CopyRoutes))
+		case len(cfg.Namespace) > 63 || !namespacePattern.MatchString(cfg.Namespace):
+			problems = append(problems, fmt.Errorf("namespace: want the namespace of the Secret, got %q (set --namespace or IMPACT_NAMESPACE)", cfg.Namespace))
+		default:
+			cfg.CopyPool = pool
+		}
 	}
 	d, err := time.ParseDuration(*interval)
 	switch {
@@ -103,6 +138,19 @@ func parseCover(args []string, getenv func(string) string, stderr io.Writer) (co
 		return coverConfig{}, errors.Join(problems...)
 	}
 	return cfg, nil
+}
+
+const defaultCopyPorts = "8400-8431"
+
+// parsePool reads "first-last" ports, 1024 to 65535, at most 256 of them, and not the gateway's health port.
+func parsePool(s string) (copyroutes.Pool, error) {
+	first, last, ok := strings.Cut(s, "-")
+	f, ferr := strconv.Atoi(first)
+	l, lerr := strconv.Atoi(last)
+	if !ok || ferr != nil || lerr != nil || f < 1024 || l > 65535 || l < f || l-f+1 > 256 || (f <= 8082 && 8082 <= l) {
+		return copyroutes.Pool{}, fmt.Errorf("copy-ports: want first-last, 1024 to 65535, at most 256 ports and not 8082, got %q", s)
+	}
+	return copyroutes.Pool{First: f, Count: l - f + 1}, nil
 }
 
 // runCover is the `cover` command: a mutating admission webhook that adds the injection annotation to the pods of the
@@ -146,8 +194,27 @@ func runCover(ctx context.Context, args []string, getenv func(string) string, st
 
 	store := &cover.Store{}
 	decider := &cover.Decider{Store: store, Instrumentation: cfg.Instrumentation, Now: d.now, Log: log}
+	if cfg.CopyGateway != "" {
+		kcfg, err := kube.InClusterConfig(getenv)
+		if err != nil {
+			log.Error("cannot reach the Kubernetes API for the copy routes", "error", err)
+			return 1
+		}
+		kcfg.UserAgent = "impact-cover/" + version
+		secrets, err := kubesecret.New(kcfg)
+		if err != nil {
+			log.Error("cannot reach the Kubernetes API for the copy routes", "error", err)
+			return 1
+		}
+		decider.Copy = &cover.Copier{
+			Ports:   &copyroutes.Book{Secrets: secrets, Namespace: cfg.Namespace, Name: cfg.CopyRoutes, Pool: cfg.CopyPool},
+			Gateway: cfg.CopyGateway,
+			Log:     log,
+		}
+	}
 	poller := &cover.Poller{
 		Endpoint:  cfg.IngestEndpoint,
+		Copy:      cfg.CopyGateway != "",
 		KeyFile:   cfg.IngestKeyFile,
 		StateDir:  cfg.StateDir,
 		Interval:  cfg.PollInterval,

@@ -342,7 +342,7 @@ func TestTransientFailuresKeepTheListAndBackOff(t *testing.T) {
 		"400":              {status: 400},
 		"a redirect":       {status: 307},
 		"not JSON":         {status: 200, body: "<html>"},
-		"another schema":   {status: 200, body: `{"schema":"impact.cover.v2","version":9,"automatic":true,"workloads":[]}`},
+		"another schema":   {status: 200, body: `{"schema":"impact.cover.v3","version":9,"automatic":true,"workloads":[]}`},
 		"a bad entry":      {status: 200, body: `{"schema":"impact.cover.v1","version":9,"automatic":true,"workloads":[{"namespace":"X","kind":"Deployment","name":"a","lang":"python"}]}`},
 		"too big a body":   {status: 200, body: big},
 		"no content":       {status: 204},
@@ -586,6 +586,32 @@ func TestTheVersionIsLoggedOnlyWhenItChanges(t *testing.T) {
 		if strings.Contains(h.logs.String(), leak) {
 			t.Errorf("the list content is in the log (%s):\n%s", leak, h.logs)
 		}
+	}
+}
+
+func TestAListWithLanguagesThisKitDoesNotKnowIsUsedAndTheSkipIsLogged(t *testing.T) {
+	srv := newListServer(t, ok(3, `"v3"`, entry("Deployment", "api"), entry("Deployment", "orders", lang("go")), entry("Deployment", "billing", lang("php"))))
+	h := newHarness(t, srv.URL)
+	h.wants(time.Minute, h.poll())
+	if _, found := h.Store.Lookup("shop", "Deployment", "api"); !found {
+		t.Error("the known entry is not covered")
+	}
+	if _, found := h.Store.Lookup("shop", "Deployment", "orders"); found {
+		t.Error("an entry in an unknown language is covered")
+	}
+	var announced map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(h.logs.String()), "\n") {
+		var rec map[string]any
+		if json.Unmarshal([]byte(line), &rec) == nil && rec["msg"] == "cover list in use" {
+			announced = rec
+		}
+	}
+	langs, _ := announced["skippedLanguages"].(map[string]any)
+	if announced == nil || announced["workloads"] != float64(1) || announced["skipped"] != float64(2) || langs["go"] != float64(1) || langs["php"] != float64(1) {
+		t.Errorf("the skip is not reported: %v\n%s", announced, h.logs)
+	}
+	if strings.Contains(h.logs.String(), `"level":"WARN"`) || strings.Contains(h.logs.String(), "orders") {
+		t.Errorf("a skip is a fact, not a warning, and names no workload:\n%s", h.logs)
 	}
 }
 

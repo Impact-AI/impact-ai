@@ -16,6 +16,12 @@
 // frameworks among the installed packages, and `impact.setup.untraced`, those of them the image cannot trace. They are on
 // every report, stood down or not, and `[]` when there is nothing to list: OTLP `arrayValue` of `stringValue`, never one
 // joined string and never a missing attribute.
+//
+// When the package found a tool it knows beside it (detect.toolOf; coexistence.js), the report also names it:
+// `impact.setup.tool` (its id, such as `langsmith`), `impact.setup.tool.version`, `impact.setup.exporter` (the kind of
+// exporter its provider uses, such as `otlp-http`, when the names and settings show it) and `impact.setup.alongside`, a
+// boolean: true when the package started beside the tool, false when it stood down. Names, a version and a flag; never a
+// setting's value. A report that names no tool has none of the four.
 
 const fs = require('fs');
 const path = require('path');
@@ -119,7 +125,7 @@ function build(state, detail, env, extra) {
   return {
     resourceSpans: [
       {
-        resource: { attributes: otlp.keyValues(otlp.resourceAttributes(env)) },
+        resource: { attributes: otlp.withLate(otlp.keyValues(otlp.resourceAttributes(env))) },
         scopeSpans: [{ scope: { name: SPAN_NAME, version: VERSION }, spans: [span] }],
       },
     ],
@@ -154,6 +160,14 @@ function send(payload, state, env) {
   attempt(1);
 }
 
+// A platform that cannot send from a thread of its own at start (AWS Lambda freezes the process between invocations) takes the
+// reports to hold them until it can: hold(payload, state, env), or null for the ordinary send.
+let holder = null;
+
+function hold(fn) {
+  holder = typeof fn === 'function' ? fn : null;
+}
+
 /** Claim and send a report, once per container for identical content. Never throws. */
 function report(state, detail, env, root, extra) {
   try {
@@ -161,11 +175,11 @@ function report(state, detail, env, root, extra) {
       .sort()
       .map((key) => key + '=' + [].concat(extra[key]).join(','));
     if (claim(state, String(detail || '') + '\0' + parts.join('\0'), env, root)) {
-      send(build(state, detail, env, extra), state, env);
+      (holder || send)(build(state, detail, env, extra), state, env);
     }
   } catch (error) {
     // reporting is best effort and must never reach the application
   }
 }
 
-module.exports = { SPAN_NAME, STATES, MAX_DETAIL, claim, build, send, report };
+module.exports = { SPAN_NAME, STATES, MAX_DETAIL, claim, build, send, report, hold };

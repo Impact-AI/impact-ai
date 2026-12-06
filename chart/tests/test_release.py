@@ -24,13 +24,17 @@ import stamp_chart  # noqa: E402
 PYTHON = "sha256:" + "1" * 64
 REPORTER = "sha256:" + "2" * 64
 NODEJS = "sha256:" + "3" * 64
+JAVA = "sha256:" + "4" * 64
+DOTNET = "sha256:" + "5" * 64
 
 
 @pytest.fixture
 def stamped(tmp_path):
     copy = tmp_path / "impact-ai"
     shutil.copytree(CHART, copy)
-    stamp_chart.stamp(copy, "1.2.3", {"python": PYTHON, "reporter": REPORTER, "nodejs": NODEJS})
+    stamp_chart.stamp(
+        copy, "1.2.3", {"python": PYTHON, "reporter": REPORTER, "nodejs": NODEJS, "java": JAVA, "dotnet": DOTNET}
+    )
     return copy
 
 
@@ -49,6 +53,16 @@ def test_stamping_sets_version_and_digests(stamped):
         "tag": "1.2.3",
         "digest": NODEJS,
     }
+    assert values["images"]["java"] == {
+        "repository": "ghcr.io/impact-ai/autoinstrumentation-java",
+        "tag": "1.2.3",
+        "digest": JAVA,
+    }
+    assert values["images"]["dotnet"] == {
+        "repository": "ghcr.io/impact-ai/autoinstrumentation-dotnet",
+        "tag": "1.2.3",
+        "digest": DOTNET,
+    }
     # the upstream images keep the digests they were pinned with
     assert values["images"]["collector"]["digest"].startswith("sha256:28b6d")
 
@@ -63,6 +77,9 @@ def test_a_stamped_chart_installs_without_any_image_override(stamped):
     assert f"ghcr.io/impact-ai/kubernetes-reporter:1.2.3@{REPORTER}" in rendered
     # the release wrote a Node.js image, so the Instrumentation injects Node.js too
     assert f"ghcr.io/impact-ai/autoinstrumentation-nodejs:1.2.3@{NODEJS}" in rendered
+    # the release wrote a Java and a .NET image, so the Instrumentation injects them too
+    assert f"ghcr.io/impact-ai/autoinstrumentation-java:1.2.3@{JAVA}" in rendered
+    assert f"ghcr.io/impact-ai/autoinstrumentation-dotnet:1.2.3@{DOTNET}" in rendered
 
 
 def test_a_chart_stamped_without_a_nodejs_image_injects_python_alone(tmp_path):
@@ -76,6 +93,7 @@ def test_a_chart_stamped_without_a_nodejs_image_injects_python_alone(tmp_path):
     ).stdout  # fmt: skip
     assert f"ghcr.io/impact-ai/autoinstrumentation-python:1.2.3@{PYTHON}" in rendered
     assert "autoinstrumentation-nodejs" not in rendered
+    assert "autoinstrumentation-java" not in rendered and "autoinstrumentation-dotnet" not in rendered
 
 
 def test_the_chart_as_committed_cannot_be_installed_by_accident():
@@ -103,6 +121,16 @@ def test_stamping_rejects_bad_input(tmp_path, version, python, message):
         stamp_chart.stamp(copy, version, {"python": python, "reporter": REPORTER, "nodejs": NODEJS})
 
 
+def test_stamping_points_the_readme_at_the_documents_of_the_release(stamped):
+    # helm show readme and Artifact Hub show the chart README of the version installed: its links go to that tag
+    main = stamp_chart.DOCUMENTS + "main/"
+    links = (CHART / "README.md").read_text().count(main)
+    assert links > 0
+    readme = (stamped / "README.md").read_text()
+    assert main not in readme and readme.count(stamp_chart.DOCUMENTS + "v1.2.3/") == links
+    assert stamp_chart.DOCUMENTS == f"https://github.com/{bash('echo $RELEASE_REPOSITORY')}/blob/"
+
+
 def test_stamping_twice_fails_instead_of_overwriting_a_release(stamped):
     with pytest.raises(SystemExit, match="no empty tag and digest"):
         stamp_chart.stamp(stamped, "1.2.4", {"python": PYTHON, "reporter": REPORTER, "nodejs": NODEJS})
@@ -122,16 +150,16 @@ def test_the_readme_shows_the_commands_the_uninstall_script_runs():
         "kubectl delete namespace impact-ai --wait",
         # what comes off, for each language: the same text in the README and in the script
         '"instrumentation.opentelemetry.io/inject-python":null,"instrumentation.opentelemetry.io/otel-python-platform":null',
-        '"instrumentation.opentelemetry.io/inject-nodejs":null',
-        "for language in python nodejs; do",
+        '"instrumentation.opentelemetry.io/inject-dotnet":null,"instrumentation.opentelemetry.io/otel-dotnet-auto-runtime":null',
+        "for language in python nodejs java dotnet; do",
         "inject-$language']=='impact-ai/impact'",
     ):
         assert needle in readme, needle
     for needle in (
         'helm uninstall "$RELEASE" --namespace "$NAMESPACE" --wait',
         '"instrumentation.opentelemetry.io/inject-python":null,"instrumentation.opentelemetry.io/otel-python-platform":null',
-        '"instrumentation.opentelemetry.io/inject-nodejs":null',
-        "for language in python nodejs; do",
+        '"instrumentation.opentelemetry.io/inject-dotnet":null,"instrumentation.opentelemetry.io/otel-dotnet-auto-runtime":null',
+        "for language in python nodejs java dotnet; do",
         'inject-$language"',  # the annotation looked for, built from the language
         "=='$NAMESPACE/impact'",  # and only the kit's own value: this install's namespace and Instrumentation
     ):
@@ -157,8 +185,14 @@ RETIRED = (
     "that may make that one Secret and nothing else",
     "a pod create does not wait for it",
     "replaces the registry host of **every** image",
+    "keeps its upstream address",
+    "except the Operator's unused --collector-image argument",
     "Tolerations for every pod of the kit",
     "Labels a node must have to run any pod of the kit",
+    "GitHub records the build provenance (SLSA) of all five",
+    "GitHub records the build provenance of all four",
+    "which the release publishes and the Instrumentation does not inject yet",
+    "OpenShift: planned",
 )
 
 
@@ -171,6 +205,7 @@ def test_the_documents_no_longer_say_what_stopped_being_true():
             "README.md",
             "chart/impact-ai/values.yaml",
             "chart/impact-ai/values.schema.json",
+            *(path.relative_to(ROOT).as_posix() for path in sorted((ROOT / "docs").glob("*.md"))),
         )
     }
     found = [(name, sentence) for name, text in texts.items() for sentence in RETIRED if sentence in text]
@@ -198,19 +233,90 @@ def test_the_readme_shows_the_commands_the_release_is_verified_with():
         assert needle in readme, f"README: {needle}"
         assert needle in script, f"scripts/verify-release.sh: {needle}"
     assert 'cosign verify "$registry/charts/impact-ai@$digest" --certificate-identity "$identity"' in readme
-    assert "Impact-AI/impact-ai-k8s/.github/workflows/release.yml" in readme
+    assert "Impact-AI/impact-ai/.github/workflows/release.yml" in readme
     assert 'cosign verify "$registry/autoinstrumentation-python@<digest>"' in readme
-    flat = " ".join(readme.split())
-    assert "`autoinstrumentation-python`, `autoinstrumentation-nodejs` and `kubernetes-reporter`" in flat
-    assert "for image in python nodejs reporter; do" in script  # the three images of the chart, all signed
+    assert (
+        "for image in python nodejs java dotnet reporter; do" in script
+    )  # every image the chart can carry, checked if there
     assert 'published_image "$image"' in script, "and each is looked for under the name it is published under"
+
+
+def released_images() -> list[str]:
+    """The images a release in the public repository publishes: release_images of scripts/lib.sh, with RELEASE_JAVA and
+    RELEASE_DOTNET as the release workflow sets them."""
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    java = "1" if re.search(r"RELEASE_JAVA:\s*[\"']?1\b", workflow) else ""
+    dotnet = "1" if re.search(r"RELEASE_DOTNET:\s*[\"']?1\b", workflow) else ""
+    result = subprocess.run(  # noqa: S603 - bash with a fixed snippet
+        ["bash", "-c", f"set -eu; source '{ROOT / 'scripts' / 'lib.sh'}'; release_images"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"PATH": os.environ["PATH"], "RELEASE_JAVA": java, "RELEASE_DOTNET": dotnet, "CONTAINER": "docker"},
+    )
+    return result.stdout.split()
+
+
+def listed(names: list[str]) -> str:
+    """`a`, `b` and `c`: how the documents list the published images."""
+    quoted = [f"`{name}`" for name in names]
+    return ", ".join(quoted[:-1]) + " and " + quoted[-1]
+
+
+def test_the_documents_list_as_published_exactly_the_images_the_release_workflow_publishes():
+    # The chart README, SECURITY.md and the root README say which images a release signs and publishes. That is
+    # release_images as the workflow runs it: python, nodejs and reporter, and java and dotnet only once the workflow
+    # sets RELEASE_JAVA=1 and RELEASE_DOTNET=1 (in the change that also attests them).
+    keys = released_images()
+    published = listed([bash(f"published_image {key}") for key in keys])
+    count = {3: "three", 4: "four", 5: "five"}[len(keys)]
+    chart = " ".join((CHART / "README.md").read_text().split())
+    assert f"The chart and the {count} images a release publishes, {published}," in chart
+    assert f"GitHub records the build provenance (SLSA) of the chart and the {count} images" in chart
+    assert f"What this repository publishes: the Helm chart `impact-ai` and the images {published} at" in " ".join(
+        (ROOT / "SECURITY.md").read_text().split()
+    )
+    assert f"The chart and the images {published} are" in " ".join((ROOT / "README.md").read_text().split())
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    provenance = re.findall(r"- name: Build provenance of the (\w+)", workflow)
+    assert sorted(provenance) == sorted([*keys, "chart"]), "the workflow attests what the release publishes"
+    if "java" not in keys:
+        # and the documents say that the Java image is built here and not published, rather than leave it out
+        for text in (chart, " ".join((ROOT / "SECURITY.md").read_text().split())):
+            assert "`autoinstrumentation-java`" in text and "publish" in text
+        assert "RELEASE_JAVA=1" in chart
+    if "dotnet" not in keys:
+        for text in (chart, " ".join((ROOT / "SECURITY.md").read_text().split())):
+            assert "`autoinstrumentation-dotnet`" in text and "publish" in text
+        assert "RELEASE_DOTNET=1" in chart
+
+
+def test_the_compatibility_page_lists_what_the_latest_release_carries():
+    """docs/compatibility.md, "What each release carries": the row of the version CHANGELOG.md dates last names exactly
+    the images the release workflow publishes (released_images), the Lambda layer and the relay."""
+    changelog = (ROOT / "CHANGELOG.md").read_text()
+    latest = re.search(r"(?m)^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$", changelog).group(1)
+    page = (ROOT / "docs" / "compatibility.md").read_text()
+    rows = {
+        cells[0]: cells
+        for cells in (
+            [c.strip() for c in line.strip("|").split("|")]
+            for line in page.split("## What each release carries")[1].splitlines()
+            if line.startswith("|")
+        )  # noqa: E501
+    }
+    row = rows[latest]
+    named = re.findall(r"`((?:autoinstrumentation|kubernetes)-[a-z]+)`", row[2])
+    assert named == [bash(f"published_image {key}") for key in released_images()]
+    assert f"`impact-ai` {latest}" == row[1]
+    assert "x86_64" in row[3] and "arm64" in row[3] and "forward.enabled" in row[4]
 
 
 def test_security_md_covers_every_image_the_release_signs_and_says_who_owns_the_others():
     security = " ".join((ROOT / "SECURITY.md").read_text().split())
     script = (ROOT / "scripts" / "verify-release.sh").read_text()
     signed = re.search(r"for image in ([a-z ]+); do", script).group(1).split()
-    assert signed == ["python", "nodejs", "reporter"]
+    assert signed == ["python", "nodejs", "java", "dotnet", "reporter"]
     for image in signed:
         public = bash(f"published_image {image}")
         assert f"`{public}`" in security, f"SECURITY.md leaves out the {public} image"
@@ -224,10 +330,14 @@ def release_guard_marker() -> str:
     return re.search(r"grep -n '([^']+)' SECURITY\.md", (ROOT / "scripts" / "release.sh").read_text()).group(1)
 
 
-def run_release_in_a_copy(tmp_path: Path, security: str) -> tuple[subprocess.CompletedProcess, Path]:
-    """release.sh and the scripts it sources, in a directory of their own with this SECURITY.md. The check that follows
-    the SECURITY.md guard is a stand-in that ends the run with its own exit code, and docker, helm, cosign and trivy
-    only write down that they were called."""
+PUBLIC_REPOSITORY = "Impact-AI/impact-ai"
+
+
+def run_release_in_a_copy(tmp_path: Path, security: str, **env: str | None) -> tuple[subprocess.CompletedProcess, Path]:
+    """release.sh and the scripts it sources, in a directory of their own with this SECURITY.md, run the way the release
+    workflow of the public repository runs it (GITHUB_REPOSITORY) unless `env` says otherwise (None takes a variable
+    away). The check that follows the SECURITY.md guard is a stand-in that ends the run with its own exit code, and
+    docker, helm, cosign and trivy only write down that they were called."""
     copy = tmp_path / "copy"
     shutil.copytree(ROOT / "scripts", copy / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
     (copy / "SECURITY.md").write_text(security)
@@ -246,13 +356,19 @@ def run_release_in_a_copy(tmp_path: Path, security: str) -> tuple[subprocess.Com
         text=True,
         check=False,
         env={
-            "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
-            "REGISTRY": "ghcr.io/Impact-AI/impact-ai-k8s",
-            "VERSION": "v0.0.0",
-            "REGISTRY_USER": "user",
-            "REGISTRY_TOKEN": "token",
-            "CONTAINER": "docker",
-            "ALLOW_UNSIGNED": "1",
+            key: value
+            for key, value in {
+                "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                "GITHUB_REPOSITORY": PUBLIC_REPOSITORY,
+                "REGISTRY": f"ghcr.io/{PUBLIC_REPOSITORY}",
+                "VERSION": "v0.0.0",
+                "REGISTRY_USER": "user",
+                "REGISTRY_TOKEN": "token",
+                "CONTAINER": "docker",
+                "ALLOW_UNSIGNED": "1",
+                **env,
+            }.items()
+            if value is not None
         },
     )
     return result, calls
@@ -278,6 +394,79 @@ def test_the_same_release_gets_past_the_guard_when_security_md_has_no_placeholde
 
 def test_security_md_has_no_placeholder_left():
     assert release_guard_marker() not in (ROOT / "SECURITY.md").read_text()
+
+
+# A release is made in the public repository, by its release workflow, on a tree that scripts/publish-public.sh put
+# there. A tag in the development repository starts the same workflow and would push the images under that
+# organisation's name.
+CLEAN = (ROOT / "SECURITY.md").read_text()
+DEVELOPMENT_REPOSITORY = "some-fork/development-copy"  # a repository that does not exist
+
+
+def test_a_release_outside_the_public_repository_stops_before_anything_is_built(tmp_path):
+    result, calls = run_release_in_a_copy(tmp_path, CLEAN, GITHUB_REPOSITORY=DEVELOPMENT_REPOSITORY)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f"refusing to release from {DEVELOPMENT_REPOSITORY}" in result.stderr
+    # plain words: where a release is made, the route to it, and the way to rehearse
+    assert PUBLIC_REPOSITORY in result.stderr and "scripts/publish-public.sh" in result.stderr
+    assert "RELEASE_REHEARSAL=1" in result.stderr
+    assert result.stdout == "", "no step was announced"
+    assert not calls.exists(), "no build, push or signature was started"
+    assert not (tmp_path / "copy" / "build").exists(), "not even the output directory was made"
+
+
+def test_a_release_run_outside_github_actions_is_refused_too(tmp_path):
+    result, calls = run_release_in_a_copy(tmp_path, CLEAN, GITHUB_REPOSITORY=None)
+    assert result.returncode == 1 and "refusing to release from outside GitHub Actions" in result.stderr
+    assert not calls.exists()
+
+
+@pytest.mark.parametrize(
+    "repository",
+    [PUBLIC_REPOSITORY, "impact-ai/impact-ai", "IMPACT-AI/IMPACT-AI"],
+)
+def test_a_release_in_the_public_repository_gets_past_the_guard_whatever_the_case(tmp_path, repository):
+    result, calls = run_release_in_a_copy(tmp_path, CLEAN, GITHUB_REPOSITORY=repository)
+    assert result.returncode == 7, result.stdout + result.stderr  # the stand-in check, which follows the guards
+    assert "== check the source and the chart for internal details" in result.stdout
+    assert not calls.exists()
+
+
+@pytest.mark.parametrize(
+    "rehearsal",
+    [{"RELEASE_REHEARSAL": "1"}, {"INSECURE_REGISTRY": "1"}],
+    ids=["RELEASE_REHEARSAL=1", "a local registry (INSECURE_REGISTRY=1)"],
+)
+@pytest.mark.parametrize(
+    "repository", [None, DEVELOPMENT_REPOSITORY], ids=["on a workstation", "in another repository"]
+)
+def test_a_rehearsal_elsewhere_gets_past_the_guard(tmp_path, repository, rehearsal):
+    result, _ = run_release_in_a_copy(tmp_path, CLEAN, GITHUB_REPOSITORY=repository, **rehearsal)
+    assert result.returncode == 7, result.stdout + result.stderr
+    assert "== check the source and the chart for internal details" in result.stdout
+
+
+@pytest.mark.parametrize("value", ["", "0", "yes", "true"])
+def test_only_an_explicit_release_rehearsal_equal_to_1_lifts_the_guard(tmp_path, value):
+    result, _ = run_release_in_a_copy(
+        tmp_path, CLEAN, GITHUB_REPOSITORY=DEVELOPMENT_REPOSITORY, RELEASE_REHEARSAL=value
+    )
+    assert result.returncode == 1 and "refusing to release" in result.stderr
+
+
+@pytest.mark.parametrize("public_tree", [False, True], ids=["development", "public"])
+def test_the_repository_releases_are_made_in_is_the_one_the_other_scripts_name(tmp_path, monkeypatch, public_tree):
+    if public_tree:
+        for name in ("scripts/names.sh", "scripts/verify-release.sh", "chart/impact-ai/README.md"):
+            target = tmp_path / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, target)
+        monkeypatch.setitem(globals(), "ROOT", tmp_path)
+        monkeypatch.setitem(globals(), "CHART", tmp_path / "chart" / "impact-ai")
+    repository = bash('echo "$RELEASE_REPOSITORY"')
+    assert repository == PUBLIC_REPOSITORY
+    assert f"ghcr.io/{repository}" in (ROOT / "scripts" / "verify-release.sh").read_text()
+    assert repository in (CHART / "README.md").read_text(), "and the signing identity of the chart README"
 
 
 def bash(code: str, **env: str) -> str:
@@ -309,10 +498,10 @@ def bash_fails(code: str, **env: str) -> str:
     ("registry", "root"),
     [
         (
-            "ghcr.io/Impact-AI/impact-ai-k8s",
+            "ghcr.io/Impact-AI/impact-ai",
             "ghcr.io/impact-ai",
         ),  # what ghcr.io/${{ github.repository }} is in the workflow
-        ("ghcr.io/impact-ai/impact-ai-k8s", "ghcr.io/impact-ai"),
+        ("ghcr.io/impact-ai/impact-ai", "ghcr.io/impact-ai"),
         ("ghcr.io/Some-Owner/example", "ghcr.io/some-owner"),
         ("localhost:5000/Rehearsal", "localhost:5000/rehearsal"),
         ("localhost:5000/Rehearsal/some/path", "localhost:5000/rehearsal"),
@@ -323,9 +512,9 @@ def test_the_publish_root_is_the_registry_host_and_the_lowercased_owner(registry
 
 
 def test_an_explicit_publish_root_replaces_it_but_has_to_be_lowercase():
-    assert bash('publish_root "ghcr.io/Impact-AI/impact-ai-k8s"', PUBLISH_ROOT="registry.example.test/mirror/") == (
-        "registry.example.test/mirror"
-    )
+    mirror = "registry.example.test/mirror/"
+    root = bash('publish_root "ghcr.io/Impact-AI/impact-ai"', PUBLISH_ROOT=mirror)
+    assert root == "registry.example.test/mirror"
     assert "capitals" in bash_fails('publish_root "ghcr.io/x/y"', PUBLISH_ROOT="ghcr.io/Impact-AI")
 
 
@@ -345,7 +534,7 @@ def test_the_images_and_the_chart_are_published_under_their_public_names():
 
 
 def test_the_defaults_of_the_chart_are_where_the_release_in_the_public_repository_publishes():
-    root = bash('publish_root "ghcr.io/Impact-AI/impact-ai-k8s"')
+    root = bash('publish_root "ghcr.io/Impact-AI/impact-ai"')
     images = yaml.safe_load((CHART / "values.yaml").read_text())["images"]
     for key in ("python", "nodejs", "reporter"):
         assert images[key]["repository"] == f"{root}/{bash(f'published_image {key}')}", key
@@ -367,9 +556,9 @@ def test_the_release_pushes_signs_and_verifies_under_the_publish_root_and_names_
 
 def test_the_signing_identity_is_the_release_workflow_of_the_public_repository():
     verify = (ROOT / "scripts" / "verify-release.sh").read_text()
-    assert 'REGISTRY="${REGISTRY:-ghcr.io/Impact-AI/impact-ai-k8s}"' in verify
+    assert 'REGISTRY="${REGISTRY:-ghcr.io/Impact-AI/impact-ai}"' in verify
     assert "https://github.com/$repository/.github/workflows/release.yml@refs/tags/$VERSION" in verify
-    assert 'repository="${REPOSITORY:-${REGISTRY#*/}}" # Impact-AI/impact-ai-k8s' in verify
+    assert 'repository="${REPOSITORY:-${REGISTRY#*/}}" # Impact-AI/impact-ai' in verify
 
 
 def test_stamping_can_set_where_the_images_are_pulled_from(tmp_path):
@@ -393,8 +582,10 @@ def test_stamping_can_set_where_the_images_are_pulled_from(tmp_path):
 STRIP_NEEDLES = (
     'STRIP=\'{"metadata":{"annotations":{'
     '"instrumentation.opentelemetry.io/inject-python":null,"instrumentation.opentelemetry.io/inject-nodejs":null,'
+    '"instrumentation.opentelemetry.io/inject-java":null,"instrumentation.opentelemetry.io/inject-dotnet":null,'
     '"instrumentation.opentelemetry.io/container-names":null,'
-    '"instrumentation.opentelemetry.io/otel-python-platform":null,"impact.ai/auto-covered":null},'
+    '"instrumentation.opentelemetry.io/otel-python-platform":null,'
+    '"instrumentation.opentelemetry.io/otel-dotnet-auto-runtime":null,"impact.ai/auto-covered":null},'
     '"labels":{"impact.ai/auto-covered":null}}}\'',
     "kubectl get pods --all-namespaces --selector impact.ai/auto-covered=true "
     "--field-selector 'status.phase!=Succeeded,status.phase!=Failed' -o jsonpath=",
@@ -432,7 +623,332 @@ def test_the_readme_shows_the_marks_coming_off_the_pods_and_the_clean_up_the_scr
     assert "patches pods" not in prose and "patch pods" not in prose
     assert (
         readme.index("STRIP=")
-        < readme.index("for language in python nodejs; do")
+        < readme.index("for language in python nodejs java dotnet; do")
         < readme.index("kubectl delete namespace impact-ai --wait")
         < readme.index("kubectl delete clusterrolebindings,")
     )
+
+
+# A release rehearsed end to end with stand-ins for the tools: docker writes the digest a push would, helm prints the
+# chart's digest and serves the values of the chart the run stamped, cosign, trivy and gh note that they were called.
+STUB = """#!/usr/bin/env python3
+import hashlib, os, sys
+args = sys.argv[1:]
+with open(os.environ["STUB_CALLS"], "a") as log:
+    log.write(" ".join([os.path.basename(sys.argv[0]), *args]) + "\\n")
+digest = lambda name: "sha256:" + hashlib.sha256(name.encode()).hexdigest()
+tool = os.path.basename(sys.argv[0])
+if tool == "docker" and "--metadata-file" in args:
+    path = args[args.index("--metadata-file") + 1]
+    with open(path, "w") as out:
+        out.write('{"containerimage.digest": "%s"}' % digest(os.path.basename(path)))
+if tool == "gh" and args[:2] == ["release", "download"]:
+    # the files of the GitHub release the key command downloads: the reporters, SHA256SUMS and its signature
+    target = args[args.index("--dir") + 1]
+    sums = []
+    for system in ("linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"):
+        body = b"reporter " + system.encode()
+        if os.environ.get("TAMPER") == system:
+            body += b" tampered"
+        with open(os.path.join(target, "reporter-" + system), "wb") as out:
+            out.write(body)
+        sums.append(hashlib.sha256(b"reporter " + system.encode()).hexdigest() + "  reporter-" + system)
+    with open(os.path.join(target, "SHA256SUMS"), "w") as out:
+        out.write("\\n".join(sums) + "\\n")
+    with open(os.path.join(target, "SHA256SUMS.sigstore.json"), "w") as out:
+        out.write("{}")
+if tool == "helm" and args[:1] in (["push"], ["pull"]):
+    print("Digest: " + digest("chart"))
+if tool == "helm" and args[:2] == ["show", "values"]:
+    print(open(os.environ["STUB_VALUES"]).read())
+"""
+
+OVERHEAD_STUB = """#!/usr/bin/env bash
+mkdir -p "$2"
+echo '{"schema": "impact.overhead.v1", "ok": true, "worst": {"cpuMsPerCall": 1, "memoryMiB": 10, "startSeconds": 1},
+  "combos": [1]}' >"$2/results.json"
+echo "# Overhead" >"$2/OVERHEAD.md"
+"""
+
+# The cells of the Python qualification (scripts/python-cells.sh all) note that they ran and pass.
+CELLS_STUB = """#!/usr/bin/env bash
+echo "python-cells.sh $*" >>"$STUB_CALLS"
+"""
+
+
+# The Python layer for AWS Lambda (lambda/build_layer.py) writes an archive and its bill of materials per architecture.
+LAYER_STUB = """import os, pathlib, sys
+out = pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
+out.mkdir(parents=True, exist_ok=True)
+for arch in ("x86_64", "arm64"):
+    (out / f"impact-ai-python-{arch}.zip").write_bytes(b"layer " + arch.encode())
+    (out / f"impact-ai-python-{arch}.spdx.json").write_text("{}")
+if os.environ.get("BREAK_LAYER"):
+    sys.exit("the layer cannot be built")
+with open(os.environ["STUB_CALLS"], "a") as log:
+    log.write("build_layer.py " + " ".join(sys.argv[1:]) + "\\n")
+"""
+
+
+# The reporter's static binaries (scripts/build-reporter-binaries.sh builds them with Go; the rehearsal has none of
+# the source).
+REPORTER_STUB = """#!/usr/bin/env bash
+set -e
+echo "build-reporter-binaries.sh $*" >>"$STUB_CALLS"
+[ -z "${BREAK_REPORTER:-}" ] || { echo "the build for linux/amd64 failed" >&2; exit 1; }
+mkdir -p "$2"
+for system in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do echo "reporter $system" >"$2/reporter-$system"; done
+"""
+
+
+def stub_tools(tmp_path: Path) -> tuple[Path, Path]:
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for tool in ("docker", "helm", "cosign", "trivy", "gh"):
+        (tools / tool).write_text(STUB)
+        (tools / tool).chmod(0o755)
+    return tools, tmp_path / "calls.log"
+
+
+def rehearse_release(tmp_path: Path, **env: str) -> tuple[subprocess.CompletedProcess, list[str], dict]:
+    """release.sh in a copy of the repository's scripts and chart, signing with a key and verifying as it does in the
+    workflow: its exit, the tools it called and the images of the chart it stamped."""
+    copy = tmp_path / "copy"
+    shutil.copytree(ROOT / "scripts", copy / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(CHART, copy / "chart" / CHART.name)
+    shutil.copy(ROOT / "SECURITY.md", copy / "SECURITY.md")
+    # a release says what changed: the version's dated section, which the chart's Artifact Hub annotations come from
+    (copy / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## [Unreleased]\n\n## [9.9.9] - 2026-11-14\n\n### Added\n\n- A rehearsal.\n"
+    )
+    (copy / "scripts" / "check_internal_details.py").write_text("")
+    (copy / "scripts" / "overhead.sh").write_text(OVERHEAD_STUB)
+    (copy / "scripts" / "python-cells.sh").write_text(CELLS_STUB)
+    (copy / "scripts" / "build-reporter-binaries.sh").write_text(REPORTER_STUB)
+    (copy / "lambda").mkdir()
+    (copy / "lambda" / "build_layer.py").write_text(LAYER_STUB)
+    tools, calls = stub_tools(tmp_path)
+    values = copy / "build" / "chart" / CHART.name / "values.yaml"
+    result = subprocess.run(  # noqa: S603 - the script under test, in a copy
+        ["bash", str(copy / "scripts" / "release.sh")],  # noqa: S607
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+            "GITHUB_REPOSITORY": PUBLIC_REPOSITORY,
+            "REGISTRY": f"ghcr.io/{PUBLIC_REPOSITORY}",
+            "VERSION": "v9.9.9",
+            "REGISTRY_USER": "user",
+            "REGISTRY_TOKEN": "token",
+            "CONTAINER": "docker",
+            "COSIGN_KEY": "cosign.key",
+            "COSIGN_PUBLIC_KEY": "cosign.pub",
+            "STUB_CALLS": str(calls),
+            "STUB_VALUES": str(values),
+            **env,
+        },
+    )
+    images = yaml.safe_load(values.read_text())["images"] if values.exists() else {}
+    return result, calls.read_text().splitlines() if calls.exists() else [], images
+
+
+def test_a_release_leaves_the_java_image_out_until_the_workflow_attests_it(tmp_path):
+    """The workflow records the build provenance of the images it lists, and verify-release.sh requires it of every
+    image in the chart: a release publishes the Java image only with RELEASE_JAVA=1, set when the workflow lists it."""
+    result, calls, images = rehearse_release(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not [call for call in calls if "java" in call], "nothing of Java was built, pushed, signed or verified"
+    pushes = [i for i, call in enumerate(calls) if "--push" in call]
+    assert pushes and calls.index("python-cells.sh all") < pushes[0], "every Python cell ran before anything was pushed"
+    assert sorted((tmp_path / "copy" / "build" / "release").glob("*.digest")) == [
+        tmp_path / "copy" / "build" / "release" / f"{key}.digest" for key in ("chart", "nodejs", "python", "reporter")
+    ]
+    assert images["java"]["digest"] == "" and images["python"]["digest"].startswith("sha256:")
+    assert "== no java image in v9.9.9" in result.stdout
+    assert "== verified v9.9.9" in result.stdout
+
+
+def test_with_release_java_the_release_publishes_signs_and_verifies_the_java_image(tmp_path):
+    result, calls, images = rehearse_release(tmp_path, RELEASE_JAVA="1")
+    assert result.returncode == 0, result.stdout + result.stderr
+    java = "ghcr.io/impact-ai/autoinstrumentation-java"
+    assert any("-f java/Dockerfile" in call and "--push" in call for call in calls)
+    assert images["java"]["digest"].startswith("sha256:") and images["java"]["repository"] == java
+    signed = [call for call in calls if call.startswith("cosign sign ") and java in call]
+    verified = [call for call in calls if call.startswith("cosign verify ") and java in call]
+    assert signed and verified
+    assert (tmp_path / "copy" / "build" / "release" / "java.name").read_text().strip() == java
+
+
+def test_with_release_dotnet_the_release_publishes_signs_and_verifies_the_dotnet_image(tmp_path):
+    result, calls, images = rehearse_release(tmp_path, RELEASE_DOTNET="1")
+    assert result.returncode == 0, result.stdout + result.stderr
+    dotnet = "ghcr.io/impact-ai/autoinstrumentation-dotnet"
+    assert any("-f dotnet/Dockerfile" in call and "--push" in call for call in calls)
+    assert images["dotnet"]["digest"].startswith("sha256:") and images["dotnet"]["repository"] == dotnet
+    assert images["java"]["digest"] == "", "the Java image stays out until its own flag is set"
+    assert [call for call in calls if call.startswith("cosign sign ") and dotnet in call]
+    assert [call for call in calls if call.startswith("cosign verify ") and dotnet in call]
+    assert [call for call in calls if call.startswith("cosign attest ") and dotnet in call], "its bill of materials"
+    assert (tmp_path / "copy" / "build" / "release" / "dotnet.name").read_text().strip() == dotnet
+    assert not [call for call in calls if "java" in call]
+
+
+def test_a_release_without_either_flag_publishes_no_dotnet_image(tmp_path):
+    result, calls, images = rehearse_release(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not [call for call in calls if "dotnet" in call], "nothing of .NET was built, pushed, signed or verified"
+    assert images["dotnet"]["digest"] == ""
+    assert "== no dotnet image in v9.9.9" in result.stdout
+
+
+def test_the_release_builds_the_lambda_layer_before_it_pushes_anything(tmp_path):
+    result, calls, _ = rehearse_release(tmp_path, RELEASE_JAVA="1", RELEASE_DOTNET="1")
+    assert result.returncode == 0, result.stdout + result.stderr
+    built = [i for i, call in enumerate(calls) if call.startswith("build_layer.py ")]
+    pushes = [i for i, call in enumerate(calls) if "--push" in call]
+    assert len(built) == 1 and built[0] < pushes[0], "built once, and a layer that cannot be built stops the release"
+    assert calls[built[0]].endswith("--out build/release/lambda --version 9.9.9")
+    release = tmp_path / "copy" / "build" / "release" / "lambda"
+    assert sorted(path.name for path in release.iterdir()) == [
+        "impact-ai-python-arm64.spdx.json",
+        "impact-ai-python-arm64.zip",
+        "impact-ai-python-x86_64.spdx.json",
+        "impact-ai-python-x86_64.zip",
+    ]
+
+
+def test_the_release_builds_the_reporter_binaries_before_it_pushes_anything(tmp_path):
+    result, calls, _ = rehearse_release(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    built = [i for i, call in enumerate(calls) if call.startswith("build-reporter-binaries.sh ")]
+    pushes = [i for i, call in enumerate(calls) if "--push" in call]
+    assert len(built) == 1 and built[0] < pushes[0]
+    assert calls[built[0]] == "build-reporter-binaries.sh 9.9.9 build/release/reporter"
+    release = tmp_path / "copy" / "build" / "release" / "reporter"
+    assert sorted(path.name for path in release.iterdir()) == [
+        f"reporter-{system}" for system in ("darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64")
+    ]
+
+
+def test_binaries_that_cannot_be_built_stop_the_release_before_anything_is_pushed(tmp_path):
+    result, calls, _ = rehearse_release(tmp_path, BREAK_REPORTER="1")
+    assert result.returncode != 0
+    assert not [call for call in calls if "--push" in call]
+
+
+def test_a_layer_that_cannot_be_built_stops_the_release_before_anything_is_pushed(tmp_path):
+    result, calls, _ = rehearse_release(tmp_path, BREAK_LAYER="1")
+    assert result.returncode != 0
+    assert not [call for call in calls if "--push" in call]
+
+
+def verify_values(tmp_path: Path, java: bool, dotnet: bool = False) -> Path:
+    """The values of a released chart: stamped with python, nodejs and reporter, and java and dotnet or, as v0.3.0-rc1
+    and every release before them, with no images.java or images.dotnet at all."""
+    copy = tmp_path / "chart"
+    shutil.copytree(CHART, copy)
+    digests = {"python": PYTHON, "reporter": REPORTER, "nodejs": NODEJS}
+    if java:
+        digests["java"] = JAVA
+    if dotnet:
+        digests["dotnet"] = DOTNET
+    stamp_chart.stamp(copy, "0.3.0", digests)
+    values = copy / "values.yaml"
+    for key, kept in (("java", java), ("dotnet", dotnet)):
+        if not kept:
+            text, count = re.subn(rf"(?m)^  {key}:\n(?:    .*\n)+", "", values.read_text(), count=1)
+            assert count == 1
+            values.write_text(text)
+    return values
+
+
+def verify_release(tmp_path: Path, values: Path, **env: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+    tools, calls = stub_tools(tmp_path)
+    result = subprocess.run(  # noqa: S603 - the script under test
+        ["bash", str(ROOT / "scripts" / "verify-release.sh")],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+            "VERSION": "v0.3.0",
+            "STUB_CALLS": str(calls),
+            "STUB_VALUES": str(values),
+            **env,
+        },
+    )
+    return result, calls.read_text().splitlines() if calls.exists() else []
+
+
+def test_verify_release_still_verifies_a_release_from_before_the_java_image(tmp_path):
+    result, calls = verify_release(tmp_path, verify_values(tmp_path, java=False))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "== no java image in v0.3.0" in result.stdout
+    for name in ("autoinstrumentation-python", "autoinstrumentation-nodejs", "kubernetes-reporter"):
+        assert any(call.startswith("cosign verify ") and name in call for call in calls), name
+        assert any(call.startswith("gh attestation verify ") and name in call for call in calls), name
+    assert not [call for call in calls if "autoinstrumentation-java" in call]
+
+
+def test_verify_release_checks_the_reporter_binaries_against_the_signed_sha256sums_when_asked(tmp_path):
+    values = verify_values(tmp_path, java=False)
+    result, calls = verify_release(tmp_path, values, VERIFY_RELEASE_FILES="1")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert any(call.startswith("gh release download v0.3.0 ") and "--pattern reporter-*" in call for call in calls)
+    assert any(call.startswith("cosign verify-blob ") and "SHA256SUMS" in call for call in calls)
+    for system in ("linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"):
+        assert f"ok   SHA-256 of reporter-{system}" in result.stdout
+    (tmp_path / "plain").mkdir()
+    plain, calls = verify_release(tmp_path / "plain", values)
+    assert plain.returncode == 0 and not [call for call in calls if call.startswith("gh release download")]
+
+
+def test_verify_release_can_check_only_the_files_of_the_github_release(tmp_path):
+    result, calls = verify_release(tmp_path, verify_values(tmp_path, java=False), VERIFY_RELEASE_FILES="only")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "== verified the files of v0.3.0" in result.stdout
+    assert [call.split()[0] for call in calls] == ["gh", "cosign"], "no chart is pulled and no image is checked"
+
+
+def test_verify_release_stops_at_a_reporter_binary_that_is_not_the_one_the_release_lists(tmp_path):
+    result, _ = verify_release(
+        tmp_path, verify_values(tmp_path, java=False), VERIFY_RELEASE_FILES="1", TAMPER="darwin-arm64"
+    )
+    assert result.returncode != 0
+    assert "FAIL SHA-256 of reporter-darwin-arm64" in result.stderr
+
+
+def test_verify_release_checks_the_dotnet_image_when_the_chart_has_it(tmp_path):
+    result, calls = verify_release(tmp_path, verify_values(tmp_path, java=True, dotnet=True))
+    assert result.returncode == 0, result.stdout + result.stderr
+    image = f"ghcr.io/impact-ai/autoinstrumentation-dotnet@{DOTNET}"
+    assert any(call.startswith("cosign verify ") and image in call for call in calls)
+    assert any(call.startswith("cosign verify-attestation ") and image in call for call in calls)
+    assert any(call.startswith("gh attestation verify ") and image in call for call in calls)
+
+
+def test_verify_release_skips_a_dotnet_image_a_release_did_not_publish(tmp_path):
+    result, calls = verify_release(tmp_path, verify_values(tmp_path, java=True, dotnet=False))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "== no dotnet image in v0.3.0" in result.stdout
+    assert not [call for call in calls if "autoinstrumentation-dotnet" in call]
+
+
+def test_verify_release_checks_the_java_image_when_the_chart_has_it(tmp_path):
+    result, calls = verify_release(tmp_path, verify_values(tmp_path, java=True))
+    assert result.returncode == 0, result.stdout + result.stderr
+    image = f"ghcr.io/impact-ai/autoinstrumentation-java@{JAVA}"
+    assert any(call.startswith("cosign verify ") and image in call for call in calls)
+    assert any(call.startswith("cosign verify-attestation ") and image in call for call in calls)
+    assert any(call.startswith("gh attestation verify ") and image in call for call in calls)
+
+
+def test_verify_release_still_requires_the_other_images(tmp_path):
+    values = verify_values(tmp_path, java=False)
+    values.write_text(values.read_text().replace(f"digest: {NODEJS}", 'digest: ""'))
+    result, _ = verify_release(tmp_path, values)
+    assert result.returncode == 1
+    assert "the chart has no digest for nodejs" in result.stderr

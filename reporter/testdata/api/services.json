@@ -1,0 +1,188 @@
+{
+  "kind": "ServiceList",
+  "apiVersion": "v1",
+  "metadata": {
+    "resourceVersion": "12345"
+  },
+  "items": [
+    {
+      "metadata": {
+        "name": "search",
+        "namespace": "shop",
+        "uid": "svc-shop-search",
+        "labels": {
+          "app": "search"
+        }
+      },
+      "spec": {
+        "type": "ClusterIP",
+        "clusterIP": "192.0.2.10",
+        "ports": [
+          {
+            "port": 8080,
+            "targetPort": 8080
+          }
+        ],
+        "selector": {
+          "app": "search-assistant"
+        }
+      }
+    },
+    {
+      "metadata": {
+        "name": "billing",
+        "namespace": "shop",
+        "uid": "svc-shop-billing",
+        "labels": {
+          "app": "billing"
+        }
+      },
+      "spec": {
+        "type": "ClusterIP",
+        "clusterIP": "192.0.2.10",
+        "ports": [
+          {
+            "port": 8080,
+            "targetPort": 8080
+          }
+        ],
+        "selector": {
+          "app": "billing-api"
+        }
+      }
+    },
+    {
+      "metadata": {
+        "name": "everything",
+        "namespace": "shop",
+        "uid": "svc-shop-everything",
+        "labels": {
+          "app": "everything"
+        }
+      },
+      "spec": {
+        "type": "ClusterIP",
+        "clusterIP": "192.0.2.10",
+        "ports": [
+          {
+            "port": 8080,
+            "targetPort": 8080
+          }
+        ],
+        "selector": {
+          "app": "x"
+        }
+      }
+    },
+    {
+      "metadata": {
+        "name": "stripe",
+        "namespace": "shop",
+        "uid": "svc-shop-stripe",
+        "labels": {
+          "app": "stripe"
+        }
+      },
+      "spec": {
+        "type": "ExternalName",
+        "clusterIP": "192.0.2.10",
+        "ports": [
+          {
+            "port": 8080,
+            "targetPort": 8080
+          }
+        ],
+        "externalName": "api.stripe.example.com"
+      }
+    },
+    {
+      "metadata": {
+        "name": "manual-endpoints",
+        "namespace": "shop",
+        "uid": "svc-shop-manual-endpoints",
+        "labels": {
+          "app": "manual-endpoints"
+        }
+      },
+      "spec": {
+        "type": "ClusterIP",
+        "clusterIP": "None",
+        "ports": [
+          {
+            "port": 8080,
+            "targetPort": 8080
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "odd",
+        "namespace": "shop",
+        "uid": "svc-shop-odd",
+        "labels": {
+          "app": "odd"
+        }
+      },
+      "spec": {
+        "type": "ClusterIP",
+        "clusterIP": "192.0.2.10",
+        "ports": [
+          {
+            "port": 8080,
+            "targetPort": 8080
+          }
+        ],
+        "selector": {
+          "token": "sk-live-abcdefghijklmnop"
+        }
+      }
+    },
+    {
+      "metadata": {
+        "name": "kube-dns",
+        "namespace": "kube-system",
+        "uid": "svc-kube-system-kube-dns",
+        "labels": {
+          "app": "kube-dns"
+        }
+      },
+      "spec": {
+        "type": "ClusterIP",
+        "clusterIP": "192.0.2.10",
+        "ports": [
+          {
+            "port": 8080,
+            "targetPort": 8080
+          }
+        ],
+        "selector": {
+          "app": "x"
+        }
+      }
+    },
+    {
+      "metadata": {
+        "name": "leftover",
+        "namespace": "dying",
+        "uid": "svc-dying-leftover",
+        "labels": {
+          "app": "leftover"
+        }
+      },
+      "spec": {
+        "type": "ClusterIP",
+        "clusterIP": "192.0.2.10",
+        "ports": [
+          {
+            "port": 8080,
+            "targetPort": 8080
+          }
+        ],
+        "selector": {
+          "app": "x"
+        }
+      }
+    }
+  ]
+}

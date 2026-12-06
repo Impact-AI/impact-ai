@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The kit's collector for what runs outside Kubernetes: the sidecar of an Amazon ECS task and the service on a virtual
+# machine. It is the gateway of the chart (chart/impact-ai/templates/gateway-config.yaml) with the placement of the
+# platform in place of the cluster's, on the same core distribution of the OpenTelemetry Collector (the six components the
+# gateway needs and no more).
+#
+# Everything that varies is read from the environment, so that one file serves every target:
+#
+#   IMPACT_INGEST_ENDPOINT   the ingest origin, such as https://ingest.example.com
+#   IMPACT_INGEST_KEY        the ingest key: held by this process only, never by the application
+#   IMPACT_CLOUD_PROVIDER, IMPACT_CLOUD_PLATFORM, IMPACT_CLOUD_ACCOUNT_ID, IMPACT_CLOUD_REGION
+#   IMPACT_AWS_ECS_CLUSTER_ARN, IMPACT_AWS_ECS_TASK_FAMILY, IMPACT_AWS_ECS_LAUNCH_TYPE     (an ECS task)
+#   IMPACT_HOST_ID                                                                         (a virtual machine)
+#
+# A value that is empty is left off: the application's own detection of its platform is never overwritten by an empty
+# one, and a value the application reported stays. The receiver listens on the loopback address only: the application
+# is on the same task or machine.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 48
+    spike_limit_mib: 12
+  transform/placement:
+    error_mode: ignore
+    trace_statements:
+      - statements: &placement
+          - 'set(resource.attributes["cloud.provider"], "${env:IMPACT_CLOUD_PROVIDER}") where "${env:IMPACT_CLOUD_PROVIDER}" != "" and resource.attributes["cloud.provider"] == nil'
+          - 'set(resource.attributes["cloud.platform"], "${env:IMPACT_CLOUD_PLATFORM}") where "${env:IMPACT_CLOUD_PLATFORM}" != "" and resource.attributes["cloud.platform"] == nil'
+          - 'set(resource.attributes["cloud.account.id"], "${env:IMPACT_CLOUD_ACCOUNT_ID}") where "${env:IMPACT_CLOUD_ACCOUNT_ID}" != "" and resource.attributes["cloud.account.id"] == nil'
+          - 'set(resource.attributes["cloud.region"], "${env:IMPACT_CLOUD_REGION}") where "${env:IMPACT_CLOUD_REGION}" != "" and resource.attributes["cloud.region"] == nil'
+          - 'set(resource.attributes["aws.ecs.cluster.arn"], "${env:IMPACT_AWS_ECS_CLUSTER_ARN}") where "${env:IMPACT_AWS_ECS_CLUSTER_ARN}" != "" and resource.attributes["aws.ecs.cluster.arn"] == nil'
+          - 'set(resource.attributes["aws.ecs.task.family"], "${env:IMPACT_AWS_ECS_TASK_FAMILY}") where "${env:IMPACT_AWS_ECS_TASK_FAMILY}" != "" and resource.attributes["aws.ecs.task.family"] == nil'
+          - 'set(resource.attributes["aws.ecs.launchtype"], "${env:IMPACT_AWS_ECS_LAUNCH_TYPE}") where "${env:IMPACT_AWS_ECS_LAUNCH_TYPE}" != "" and resource.attributes["aws.ecs.launchtype"] == nil'
+          - 'set(resource.attributes["host.id"], "${env:IMPACT_HOST_ID}") where "${env:IMPACT_HOST_ID}" != "" and resource.attributes["host.id"] == nil'
+    log_statements:
+      - statements: *placement
+  batch:
+    timeout: 2s
+    send_batch_size: 512
+exporters:
+  otlp_http:
+    endpoint: ${env:IMPACT_INGEST_ENDPOINT}
+    headers:
+      authorization: Bearer ${env:IMPACT_INGEST_KEY}
+    compression: gzip
+    timeout: 10s
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 120s
+    sending_queue:
+      enabled: true
+      queue_size: 2000
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/placement, batch]
+      exporters: [otlp_http]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/placement, batch]
+      exporters: [otlp_http]

@@ -5,14 +5,32 @@
 
 Standard library only, so it runs in a plain python image.
 
-  Providers   POST /v1/chat/completions         OpenAI chat
+  Providers   POST /v1/chat/completions         OpenAI chat, as server-sent events when the request streams (the
+                                                text in two parts, or the tool call; the usage last, if asked)
+              POST /openai/deployments/<d>/chat/completions
+                                                Azure OpenAI chat (any deployment name; the answer is OpenAI chat's)
               POST /v1/responses                OpenAI Responses (what the OpenAI Agents SDK calls)
               POST /v1/messages                 Anthropic messages
               POST /model/<id>/converse         Amazon Bedrock Converse (any model id, Nova's included)
+              POST /model/<id>/converse-stream, /invoke, /invoke-with-response-stream
+                                                Bedrock's streaming Converse and InvokeModel (Anthropic's body), the
+                                                streams as AWS event streams in two parts
+              POST /agents/<id>/agentAliases/<a>/sessions/<s>/text
+                                                Bedrock Agents InvokeAgent, answered as an event stream
+              POST .../models/<model>:generateContent
+                                                Google's Gemini API (/v1beta/models/...) and Vertex AI
+                                                (/v1beta1/projects/<p>/locations/<l>/publishers/google/models/...), what
+                                                google-genai calls; :streamGenerateContent answers the same text in two
+                                                parts, the usage in each: as server-sent events with ?alt=sse (as
+                                                google-genai asks), else as one JSON array (the REST transport of the
+                                                older vertexai module)
               A chat or Responses request that offers tools and has no tool result yet is answered with a call of the
               first tool (arguments made from its schema); once the result is in, with the usual answer. That is one
               round of an agent loop.
-  Ingest      POST /v1/traces, /v1/inventory    recorded; answered 202 unless a rule says otherwise (a snapshot with a
+  Ingest      POST /v1/traces, /v1/logs         recorded; answered 200 unless a rule says otherwise, after the same key
+                                                check (the spans, and the log events of a customer's own OpenTelemetry
+                                                instrumentation or of the kit's gateway)
+              POST /v1/inventory                recorded; answered 202 unless a rule says otherwise (a snapshot with a
                                                 workload member the intake does not know, or a stall that is not names
                                                 alone, is refused 400 malformed_request, as the real intake refuses it)
               POST /v1/installs/exchange        the install token exchange (C10), see below
@@ -31,17 +49,20 @@ closes the connection without an answer: the response is lost, the side effects 
 
 Install token exchange (C10) and automatic coverage (C11), as the real Ingest serves them:
 
-  POST /v1/installs/exchange          Authorization: Bearer impactinstall_<env>_<43 chars>; body impact.install.v1.
+  POST /v1/installs/exchange          Authorization: Bearer impactinstall_<env>_<43 chars>; body impact.install.v1, with
+                                        `cluster` or, outside Kubernetes, `target` {"kind":"aws","accountId","region"}
+                                        (exactly one of the two; kept as aws:<accountId>:<region>).
                                         200 {"installId","keyId","productId","autoCover","clusterName","replayed"}, or
                                         {"code","message"} with 400 malformed_request, 401 token_unknown, 403
                                         token_revoked, 409 token_used, 410 token_expired, 403 token_wrong_product, 403
                                         token_wrong_cluster (checked in this order); a rule can add 429 rate_limited and
                                         503 unavailable. Only the key's SHA-256 arrives here, never the key.
   GET  /v1/inventory/cover            Authorization: Bearer <install key>; {"schema":"impact.cover.v1","version",
-                                        "automatic","workloads"} with an ETag, 304 on If-None-Match.
+                                        "automatic","workloads"} with an ETag, 304 on If-None-Match. With
+                                        ?schema=impact.cover.v2 the list also has "copy": the entries POSTed to /_cover.
 
-  Keys the exchange issued are accepted next to `require_key` on /v1/inventory, /v1/traces and the cover list; a
-  snapshot for another cluster than the key was issued for is refused (403 key_cluster_mismatch). With no
+  Keys the exchange issued are accepted next to `require_key` on /v1/inventory, /v1/traces, /v1/logs and the cover
+  list; a snapshot for another cluster than the key was issued for is refused (403 key_cluster_mismatch). With no
   `require_key` and no key issued yet, nothing is checked (what the container tests rely on).
 
 Test-only control (not recorded in /_requests):
@@ -51,7 +72,7 @@ Test-only control (not recorded in /_requests):
   POST /_tokens/revoke  {"id"} -> {"revoked": true|false}; a consumed token stays consumed
   POST /_keys/revoke    {"key_id"} or {"all": true} -> {"revoked": N}
   GET  /_installs       {"events": [...], "keys": [...], "tokens": [...]}, never a plain token or key
-  POST /_cover          {"automatic","workloads"} replaces the list and bumps its version;  GET /_cover reads it
+  POST /_cover          {"automatic","workloads","copy"} replaces the list and bumps its version;  GET /_cover reads it
 """
 
 from __future__ import annotations
@@ -64,8 +85,10 @@ import json
 import re
 import secrets
 import socket
+import struct
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -74,19 +97,22 @@ ANSWER = "Hello from the stub."
 
 EXCHANGE_PATH = "/v1/installs/exchange"
 COVER_PATH = "/v1/inventory/cover"
-KEYED_PATHS = ("/v1/inventory", "/v1/traces", COVER_PATH)  # the routes that want an ingest key
+KEYED_PATHS = ("/v1/inventory", "/v1/traces", "/v1/logs", COVER_PATH)  # the routes that want an ingest key
 MAX_EXCHANGE_BODY = 4096
 COVER_SCHEMA = "impact.cover.v1"
+COVER_SCHEMA_V2 = "impact.cover.v2"
 
 ENVIRONMENT = r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?"
 TOKEN_GRAMMAR = re.compile(rf"impactinstall_({ENVIRONMENT})_[A-Za-z0-9_-]{{43}}")
 PREFIX_GRAMMAR = re.compile(rf"impact_({ENVIRONMENT})_[A-Za-z0-9_-]{{8}}")
 HASH_GRAMMAR = re.compile(r"[0-9a-f]{64}")
-# What the real exchange reads of the request (capabilities/ai-coverage/go/exchange.go and inventory.go): a value that
+# What the real exchange reads of the request (the impact.ai service): a value that
 # does not fit is a malformed_request, so a chart that sends one fails here as it would there.
 PRODUCT_GRAMMAR = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{2,63}")
 CLUSTER_UID_GRAMMAR = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{3,127}")
 CLUSTER_ARN_GRAMMAR = re.compile(r"[A-Za-z0-9/][A-Za-z0-9._:/@+=,-]{0,511}")
+ACCOUNT_GRAMMAR = re.compile(r"[0-9]{12}")
+REGION_GRAMMAR = re.compile(r"[a-z]{2}(?:-[a-z]+)+-[0-9]")
 CHART_VERSION_GRAMMAR = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
 CLUSTER_NAME_RUNES = 128
 
@@ -133,6 +159,7 @@ issued_keys: list[dict] = []  # the keys the exchange issued, oldest first
 keys_by_hash: dict[str, dict] = {}  # SHA-256 of the key -> issued key
 events: list[dict] = []  # the install audit trail
 cover_state: dict = {"schema": COVER_SCHEMA, "version": 1, "automatic": True, "workloads": []}
+cover_copy: list = []  # the copy entries v2 of the list adds
 
 
 def tool_call_arguments(schema: dict | None) -> str:
@@ -140,6 +167,7 @@ def tool_call_arguments(schema: dict | None) -> str:
     arguments = {}
     for name, spec in ((schema or {}).get("properties") or {}).items():
         kind = spec.get("type") if isinstance(spec, dict) else None
+        kind = kind.lower() if isinstance(kind, str) else kind  # Gemini spells its types in capitals
         arguments[name] = {"integer": 1, "number": 1.5, "boolean": True, "array": [], "object": {}}.get(kind, "Paris")
     return json.dumps(arguments)
 
@@ -232,8 +260,274 @@ def chat_body(request: dict) -> dict:
     }
 
 
+def chat_stream(request: dict) -> bytes:
+    """OpenAI's streamed chat answer (server-sent events): the same tool call or text chat_body gives, in pieces, then
+    the usage in a last chunk when the request asks for it (stream_options.include_usage), then [DONE]."""
+    whole = chat_body(request)
+    message = whole["choices"][0]["message"]
+    finish = whole["choices"][0]["finish_reason"]
+    model = whole["model"]
+
+    def chunk(delta: dict, reason: str | None = None, usage: dict | None = None) -> bytes:
+        body = {
+            "id": "chatcmpl-stub",
+            "object": "chat.completion.chunk",
+            "created": 1,
+            "model": model,
+            "choices": [] if usage else [{"index": 0, "delta": delta, "finish_reason": reason}],
+        }
+        if usage:
+            body["usage"] = usage
+        return b"data: " + json.dumps(body).encode() + b"\n\n"
+
+    parts = [chunk({"role": "assistant", "content": "" if message.get("tool_calls") is None else None})]
+    if message.get("tool_calls"):
+        call = message["tool_calls"][0]
+        function = call["function"]
+        parts.append(
+            chunk(
+                {
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "id": call["id"],
+                            "type": "function",
+                            "function": {"name": function["name"], "arguments": ""},
+                        }
+                    ]
+                }
+            )
+        )
+        parts.append(chunk({"tool_calls": [{"index": 0, "function": {"arguments": function["arguments"]}}]}))
+    else:
+        text = message["content"]
+        parts += [chunk({"content": text[:10]}), chunk({"content": text[10:]})]
+    parts.append(chunk({}, finish))
+    if (request.get("stream_options") or {}).get("include_usage"):
+        parts.append(chunk({}, usage=whole["usage"]))
+    parts.append(b"data: [DONE]\n\n")
+    return b"".join(parts)
+
+
+def gemini_chunk(model: str, text: str, output_tokens: int, finish: str | None) -> dict:
+    """One GenerateContentResponse, in the REST API's own spelling."""
+    candidate: dict = {"content": {"role": "model", "parts": [{"text": text}]}, "index": 0}
+    if finish:
+        candidate["finishReason"] = finish
+    return {
+        "candidates": [candidate],
+        "usageMetadata": {
+            "promptTokenCount": 7,
+            "candidatesTokenCount": output_tokens,
+            "totalTokenCount": 7 + output_tokens,
+        },
+        "modelVersion": model,
+        "responseId": "stub-response",
+    }
+
+
+def gemini_tool(request: dict | None) -> tuple[str, dict] | None:
+    """(name, arguments) of the first function a Gemini request declares, while no function's result is in it yet: the
+    first call of an agent loop. None for a request that offers no function or has had its answer (the usual answer
+    follows)."""
+    request = request or {}
+    for content in request.get("contents") or []:
+        for part in (content.get("parts") or []) if isinstance(content, dict) else []:
+            if isinstance(part, dict) and ("functionResponse" in part or "function_response" in part):
+                return None
+    for tool in request.get("tools") or []:
+        if not isinstance(tool, dict):
+            continue
+        for declaration in tool.get("functionDeclarations") or tool.get("function_declarations") or []:
+            if isinstance(declaration, dict) and declaration.get("name"):
+                schema = declaration.get("parameters") or declaration.get("parametersJsonSchema")
+                return declaration["name"], json.loads(tool_call_arguments(schema))
+    return None
+
+
+def gemini_answer(path: str, query: str, request: dict | None = None) -> tuple[str, bytes] | None:
+    """(content type, body) of a Gemini or Vertex AI call, or None for any other path. A stream is two parts whose text
+    joins to the usual answer, the usage counted up in each, as the API sends them: server-sent events when the query
+    asks for them (alt=sse), else a JSON array. A generateContent request that declares a function, and has no function
+    result yet, is answered with a call of it, as the chat route answers a tool: one round of an agent loop."""
+    prefix, separator, tail = path.rpartition("/models/")
+    if not separator or (prefix and not prefix.startswith("/")) or ":" in prefix:
+        return None
+    model, separator, method = tail.partition(":")
+    if not separator or not model or "/" in model or method not in {"generateContent", "streamGenerateContent"}:
+        return None
+    if method == "generateContent":
+        tool = gemini_tool(request)
+        if tool:
+            call = gemini_chunk(model, "", 3, "STOP")
+            call["candidates"][0]["content"]["parts"] = [{"functionCall": {"name": tool[0], "args": tool[1]}}]
+            return "application/json", json.dumps(call).encode()
+        return "application/json", json.dumps(gemini_chunk(model, ANSWER, 5, "STOP")).encode()
+    head, tail = ANSWER.split(" ", 1)
+    parts = [gemini_chunk(model, head, 2, None), gemini_chunk(model, " " + tail, 5, "STOP")]
+    if "sse" in parse_qs(query).get("alt", []):
+        return "text/event-stream", b"".join(b"data: " + json.dumps(part).encode() + b"\r\n\r\n" for part in parts)
+    return "application/json", json.dumps(parts).encode()
+
+
+def agents_answer(method: str, path: str, request: dict, query: str = "") -> dict | None:
+    """The body of a call of the Azure AI Agents service (its assistants, threads, messages and runs), or None for any
+    other path. A run is complete at once, with its usage; the thread's messages are the usual answer, on one page (the
+    SDK reads on while a page names a last object, and `after` asks for the next page, which is empty)."""
+    parts = path.strip("/").split("/")
+    if parts[0] not in ("assistants", "threads") or len(parts) > 4:
+        return None
+    model = request.get("model", "gpt-4o-mini")
+    text = lambda value: [{"type": "text", "text": {"value": value, "annotations": []}}]  # noqa: E731
+    message = {
+        "id": "msg_stub",
+        "object": "thread.message",
+        "created_at": 1,
+        "thread_id": "thread_stub",
+        "role": "assistant",
+        "content": text(ANSWER),
+        "metadata": {},
+        "attachments": [],
+        "assistant_id": "asst_stub",
+        "run_id": "run_stub",
+    }
+    run = {
+        "id": "run_stub",
+        "object": "thread.run",
+        "created_at": 1,
+        "thread_id": "thread_stub",
+        "assistant_id": "asst_stub",
+        "status": "completed",
+        "model": model,
+        "instructions": "be brief",
+        "tools": [],
+        "metadata": {},
+        "usage": {"prompt_tokens": 7, "completion_tokens": 5, "total_tokens": 12},
+    }
+    if parts == ["assistants"] and method == "POST":
+        return {
+            "id": "asst_stub",
+            "object": "assistant",
+            "created_at": 1,
+            "name": request.get("name"),
+            "description": None,
+            "model": model,
+            "instructions": request.get("instructions"),
+            "tools": [],
+            "top_p": 1.0,
+            "temperature": 1.0,
+            "tool_resources": {},
+            "metadata": {},
+            "response_format": "auto",
+        }
+    if parts[0] == "assistants" and len(parts) == 2 and method == "DELETE":
+        return {"id": "asst_stub", "object": "assistant.deleted", "deleted": True}
+    if parts == ["threads"] and method == "POST":
+        return {"id": "thread_stub", "object": "thread", "created_at": 1, "tool_resources": {}, "metadata": {}}
+    if len(parts) == 3 and parts[2] == "messages":
+        if method == "POST":
+            return {**message, "role": request.get("role", "user"), "content": text(str(request.get("content", "")))}
+        if "after" in parse_qs(query):
+            return {"object": "list", "data": [], "first_id": None, "last_id": None, "has_more": False}
+        return {"object": "list", "data": [message], "first_id": "msg_stub", "last_id": "msg_stub", "has_more": False}
+    if len(parts) == 3 and parts[2] == "runs" and method == "POST":
+        return run
+    if len(parts) == 4 and parts[2] == "runs" and method == "GET":
+        return run
+    return None
+
+
+def event_frame(event_type: str, payload: bytes) -> bytes:
+    """One message of an AWS event stream: prelude, the three headers a SDK reads, the payload, and both checksums."""
+
+    def header(name: str, value: str) -> bytes:
+        return bytes([len(name)]) + name.encode() + bytes([7]) + struct.pack(">H", len(value)) + value.encode()
+
+    headers = (
+        header(":event-type", event_type)
+        + header(":content-type", "application/json")
+        + header(":message-type", "event")
+    )
+    prelude = struct.pack(">II", 16 + len(headers) + len(payload), len(headers))
+    message = prelude + struct.pack(">I", zlib.crc32(prelude)) + headers + payload
+    return message + struct.pack(">I", zlib.crc32(message))
+
+
+def bedrock_answer(path: str, request: dict) -> tuple[dict, bytes] | None:
+    """(headers, body) of the Bedrock calls that are not plain Converse: InvokeModel with Anthropic's body, the two
+    streaming calls as event streams (the answer in two parts, the usage at the end), and InvokeAgent's answer as one
+    chunk."""
+    head, text = ANSWER.split(" ", 1)
+    stream_type = {"Content-Type": "application/vnd.amazon.eventstream"}
+    if path.startswith("/model/") and path.endswith("/invoke"):
+        body = {
+            "id": "msg_stub",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-stub",
+            "content": [{"type": "text", "text": ANSWER}],
+            "stop_reason": "end_turn",
+            "stop_sequence": None,
+            "usage": {"input_tokens": 7, "output_tokens": 5},
+        }
+        return {"Content-Type": "application/json"}, json.dumps(body).encode()
+    if path.startswith("/model/") and path.endswith("/converse-stream"):
+        events = [
+            ("messageStart", {"role": "assistant"}),
+            ("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"text": head}}),
+            ("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"text": " " + text}}),
+            ("contentBlockStop", {"contentBlockIndex": 0}),
+            ("messageStop", {"stopReason": "end_turn"}),
+            (
+                "metadata",
+                {"usage": {"inputTokens": 7, "outputTokens": 5, "totalTokens": 12}, "metrics": {"latencyMs": 12}},
+            ),
+        ]
+        return stream_type, b"".join(event_frame(name, json.dumps(body).encode()) for name, body in events)
+    if path.startswith("/model/") and path.endswith("/invoke-with-response-stream"):
+        events = [
+            {
+                "type": "message_start",
+                "message": {
+                    "id": "msg_stub",
+                    "type": "message",
+                    "role": "assistant",
+                    "model": "claude-stub",
+                    "content": [],
+                    "usage": {"input_tokens": 7, "output_tokens": 1},
+                },
+            },
+            {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": head}},
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " " + text}},
+            {"type": "content_block_stop", "index": 0},
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                "usage": {"output_tokens": 5},
+            },
+            {"type": "message_stop", "amazon-bedrock-invocationMetrics": {"inputTokenCount": 7, "outputTokenCount": 5}},
+        ]
+        frames = (
+            event_frame("chunk", json.dumps({"bytes": base64.b64encode(json.dumps(e).encode()).decode()}).encode())
+            for e in events
+        )
+        return stream_type, b"".join(frames)
+    if path.startswith("/agents/") and path.endswith("/text"):
+        chunk = {"bytes": base64.b64encode(ANSWER.encode()).decode()}
+        headers = {
+            **stream_type,
+            "x-amzn-bedrock-agent-content-type": "application/json",
+            "x-amz-bedrock-agent-session-id": "stub-session",
+        }
+        return headers, event_frame("chunk", json.dumps(chunk).encode())
+    return None
+
+
 def provider_body(path: str, request: dict) -> dict | None:
-    if path.endswith("/v1/chat/completions"):
+    if path.endswith("/v1/chat/completions") or (
+        path.startswith("/openai/deployments/") and path.endswith("/chat/completions")
+    ):
         return chat_body(request)
     if path.endswith("/v1/responses"):
         return responses_body(request)
@@ -277,7 +571,7 @@ def sha256_hex(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-# What the real exchange treats as a credential in a value it is given (capabilities/ai-coverage/go/inventory.go): a
+# What the real exchange treats as a credential in a value it is given (the impact.ai service): a
 # key or an install token by its exact shape, a Bearer header, a JWT, cloud and code-host tokens, a private key.
 CREDENTIAL = re.compile(
     r"impact(?:install)?_[a-z0-9-]{1,32}_[A-Za-z0-9_-]{43}"
@@ -315,6 +609,7 @@ def reset_installs() -> None:
     keys_by_hash.clear()
     events.clear()
     cover_state.update(version=1, automatic=True, workloads=[])
+    cover_copy.clear()
 
 
 def add_event(kind: str, token: dict, *, code: str | None = None, key: dict | None = None, uid: str | None = None):
@@ -346,7 +641,7 @@ def key_admitted(bearer: str | None) -> bool:
         return issued is not None and not issued["revoked"]
 
 
-# What the real intake reads of a workload (capabilities/ai-coverage/go/inventory.go and src/inventory.ts). It reads
+# What the real intake reads of a workload (the impact.ai service). It reads
 # exactly the contract: a snapshot with a member it has not been taught is refused whole (400 malformed_request), and
 # the cluster's inventory stays as it was until the kit stops sending it. So a field joins this list when the intake
 # reads it, and a kit that sends one earlier fails here as it would there.
@@ -420,7 +715,11 @@ def cluster_mismatch(bearer: str | None, document) -> bool:
 
 def exchange_error(code: str, retry_after=None) -> tuple[int, dict, dict]:
     status, message = EXCHANGE_ERRORS[code]
-    return status, {"code": code, "message": message}, ({"Retry-After": retry_after} if retry_after is not None else {})
+    return (
+        status,
+        {"code": code, "message": message},
+        ({"Retry-After": retry_after} if retry_after is not None else {}),
+    )
 
 
 def exact(value, names: set[str]) -> bool:
@@ -448,21 +747,44 @@ def has_only(value, required: set[str], optional: set[str] = frozenset()) -> boo
     return isinstance(value, dict) and required <= set(value) <= required | optional
 
 
+def install_target(target) -> dict | None:
+    """The cluster an install outside Kubernetes stands for: one AWS account and region, kept as aws:<account>:<region>
+    in the place of the cluster's UID. None when the target is not exactly {kind: aws, accountId, region}."""
+    if not exact(target, {"kind", "accountId", "region"}):
+        return None
+    if (
+        target["kind"] != "aws"
+        or not fits(ACCOUNT_GRAMMAR, target["accountId"])
+        or not fits(REGION_GRAMMAR, target["region"])
+    ):
+        return None
+    return {"uid": f"aws:{target['accountId']}:{target['region']}", "arn": None, "name": None}
+
+
 def install_request(body: bytes) -> dict | None:
     """The exchange body when it is the strict impact.install.v1 document, else None. The returned document has the
-    optional members of the cluster (arn, name) filled in as null when they were absent."""
+    optional members of the cluster (arn, name) filled in as null when they were absent; an install of an AWS target
+    (exactly one of `cluster` and `target`) comes back with the cluster that target stands for."""
     if len(body) > MAX_EXCHANGE_BODY:
         return None
     try:
         document = json.loads(body)
     except (ValueError, RecursionError):
         return None
-    if not exact(document, {"schema", "productId", "cluster", "key", "chart"}):
+    if not isinstance(document, dict) or ("cluster" in document) == ("target" in document):
         return None
-    cluster, key, chart = document["cluster"], document["key"], document["chart"]
-    if not has_only(cluster, {"uid"}, {"arn", "name"}):
+    where = "cluster" if "cluster" in document else "target"
+    if not exact(document, {"schema", "productId", where, "key", "chart"}):
         return None
-    cluster = {"arn": None, "name": None, **cluster}
+    cluster, key, chart = document[where], document["key"], document["chart"]
+    if where == "target":
+        cluster = install_target(cluster)
+        if cluster is None:
+            return None
+    elif not has_only(cluster, {"uid"}, {"arn", "name"}):
+        return None
+    else:
+        cluster = {"arn": None, "name": None, **cluster}
     valid = (
         document["schema"] == "impact.install.v1"
         and fits(PRODUCT_GRAMMAR, document["productId"])
@@ -475,7 +797,7 @@ def install_request(body: bytes) -> dict | None:
         and exact(chart, {"version"})
         and fits(CHART_VERSION_GRAMMAR, chart["version"])
     )
-    return {**document, "cluster": cluster} if valid else None
+    return {k: v for k, v in {**document, "cluster": cluster}.items() if k != "target"} if valid else None
 
 
 def prefix_environment(request: dict) -> str:
@@ -596,18 +918,25 @@ def cover_key_refusal(bearer: str | None) -> tuple[int, dict] | None:
         return 401, {"code": "credential_invalid"}
 
 
-def cover_etag(version: int, automatic: bool, cluster_uid: str) -> str:
+def cover_etag(version: int, automatic: bool, cluster_uid: str, schema: str = COVER_SCHEMA) -> str:
     """An opaque name for the state the list is a function of, as the real route makes one."""
-    name = "|".join([COVER_SCHEMA, cluster_uid, "inject", str(automatic).lower(), str(version)])
+    name = "|".join([schema, cluster_uid, "inject", str(automatic).lower(), str(version)])
     return '"' + sha256_hex(name)[:24] + '"'
 
 
-def cover_answer(if_none_match: str | None, bearer: str | None = None) -> tuple[int, bytes, dict]:
+def cover_answer(if_none_match: str | None, bearer: str | None = None, query: str = "") -> tuple[int, bytes, dict]:
     """GET /v1/inventory/cover: the list with its ETag, or 304 when the caller has this version."""
+    names = ",".join(parse_qs(query).get("schema", [])).split(",")
+    schema = COVER_SCHEMA_V2 if COVER_SCHEMA_V2 in [name.strip() for name in names] else COVER_SCHEMA
     with state_lock:
-        state = json.dumps(cover_state)
+        document = dict(cover_state)
+        if schema == COVER_SCHEMA_V2:
+            document.update(schema=COVER_SCHEMA_V2, copy=list(cover_copy))
+        state = json.dumps(document)
         issued = keys_by_hash.get(sha256_hex(bearer)) if bearer else None
-        etag = cover_etag(cover_state["version"], cover_state["automatic"], issued["cluster_uid"] if issued else "")
+        etag = cover_etag(
+            cover_state["version"], cover_state["automatic"], issued["cluster_uid"] if issued else "", schema
+        )
     headers = {"ETag": etag, "Cache-Control": "no-store"}
     if etag_matches(if_none_match, etag):
         return 304, b"", headers
@@ -632,7 +961,7 @@ def mint_token(body: bytes) -> tuple[int, dict]:
     if payload is None:
         return 400, {"error": "the body is not a JSON object"}
     env, product = payload.get("env", "e2e"), payload.get("product", "prod_e2e")
-    expires_in, auto_cover = payload.get("expires_in", 900), payload.get("auto_cover", True)
+    expires_in, auto_cover = (payload.get("expires_in", 900), payload.get("auto_cover", True))
     name, state = payload.get("cluster_name"), payload.get("state", "live")
     bind = payload.get("bind") or {}
     problem = (
@@ -706,14 +1035,18 @@ def revoke_keys(body: bytes) -> tuple[int, dict]:
 
 def set_cover(body: bytes) -> tuple[int, dict]:
     payload = object_of(body)
-    automatic, workloads = (payload or {}).get("automatic", True), (payload or {}).get("workloads", [])
+    automatic, workloads = ((payload or {}).get("automatic", True), (payload or {}).get("workloads", []))
+    copy = (payload or {}).get("copy", [])
     if payload is None or not isinstance(automatic, bool):
         return 400, {"error": "want an object with a boolean automatic and a list of workloads"}
     if not isinstance(workloads, list) or not all(isinstance(w, dict) for w in workloads):
         return 400, {"error": "workloads must be a list of objects"}
+    if not isinstance(copy, list) or not all(isinstance(c, dict) for c in copy):
+        return 400, {"error": "copy must be a list of objects"}
     with state_lock:
         cover_state.update(version=cover_state["version"] + 1, automatic=automatic, workloads=workloads)
-        return 200, dict(cover_state)
+        cover_copy[:] = copy
+        return 200, {**cover_state, **({"copy": list(cover_copy)} if cover_copy else {})}
 
 
 def installs_view() -> dict:
@@ -755,15 +1088,20 @@ def control_post(path: str, body: bytes) -> tuple[int, dict] | None:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    # A response is written as its headers, then its body. On a kept-alive connection Nagle's algorithm holds the body
+    # until the client acknowledges the headers, which a client that delays its acknowledgements does after 40 ms: every
+    # answer would then look 40 ms slow.
+    disable_nagle_algorithm = True
 
     def log_message(self, *args):
         pass
 
     def _send(self, status: int, body: bytes = b"{}", headers: dict | None = None, content_type="application/json"):
+        headers = dict(headers or {})
         self.send_response(status)
-        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Type", headers.pop("Content-Type", content_type))
         self.send_header("Content-Length", str(len(body)))
-        for key, value in (headers or {}).items():
+        for key, value in headers.items():
             self.send_header(key, str(value))
         self.end_headers()
         self.wfile.write(body)
@@ -806,8 +1144,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(installs_view()).encode())
         if parts.path == "/_cover":
             with state_lock:
-                return self._send(200, json.dumps(cover_state).encode())
+                return self._send(
+                    200, json.dumps({**cover_state, **({"copy": list(cover_copy)} if cover_copy else {})}).encode()
+                )
         if parts.path == COVER_PATH:
+            return self._handle()
+        if parts.path.split("/")[1:2] in (["threads"], ["assistants"]):  # the Azure AI Agents service reads its objects
             return self._handle()
         # A GET to anything else is a customer's probe or a provider health check: answer, but do not record.
         return self._send(200, b'{"ok":true}')
@@ -832,22 +1174,36 @@ class Handler(BaseHTTPRequestHandler):
                 status, payload, extra = exchange(
                     authorization, body, self.headers.get("Content-Type"), self.headers.get("Content-Encoding")
                 )
-            return status, json.dumps(payload).encode(), {**extra, "Cache-Control": "no-store"}, delay
+            return (status, json.dumps(payload).encode(), {**extra, "Cache-Control": "no-store"}, delay)
         if path == COVER_PATH:
             refusal = cover_key_refusal(bearer)
             if refusal is not None:
-                return refusal[0], json.dumps(refusal[1]).encode(), {"Cache-Control": "no-store"}, 0.0
+                return (refusal[0], json.dumps(refusal[1]).encode(), {"Cache-Control": "no-store"}, 0.0)
         elif path in KEYED_PATHS and not key_admitted(bearer):
             return 401, b'{"error":"unauthorized"}', {}, 0.0
         if answering is not None:
             extra = {"Retry-After": answering["retry_after"]} if "retry_after" in answering else {}
             return answering.get("status", 200), b"{}", extra, delay
         if path == COVER_PATH:
-            status, content, extra = cover_answer(self.headers.get("If-None-Match"), bearer)
+            status, content, extra = cover_answer(self.headers.get("If-None-Match"), bearer, urlsplit(self.path).query)
             return status, content, extra, delay
-        provider = provider_body(path, self._json(body))
+        asked = self._json(body)
+        if path.endswith("/v1/chat/completions") and asked.get("stream") is True:
+            return 200, chat_stream(asked), {"Content-Type": "text/event-stream", "Openai-Version": "2020-10-01"}, delay
+        provider = provider_body(path, asked)
         if provider is not None:
-            return 200, json.dumps(provider).encode(), {}, delay
+            # What OpenAI's own answers carry, which a network reader recognises the provider by.
+            extra = {"Openai-Version": "2020-10-01"} if path.endswith("/v1/chat/completions") else {}
+            return 200, json.dumps(provider).encode(), extra, delay
+        gemini = gemini_answer(path, record["query"], self._json(body))
+        if gemini is not None:
+            return 200, gemini[1], {"Content-Type": gemini[0]}, delay
+        agents = agents_answer(self.command, path, self._json(body), record["query"])
+        if agents is not None:
+            return 200, json.dumps(agents).encode(), {}, delay
+        bedrock = bedrock_answer(path, self._json(body))
+        if bedrock is not None:
+            return 200, bedrock[1], bedrock[0], delay
         if path == "/v1/inventory":
             if inventory_problem(record["json"]) is not None:  # the body is read before it is stored
                 return 400, b'{"code":"malformed_request"}', {}, delay

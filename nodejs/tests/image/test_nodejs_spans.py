@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""AE-20 (image side): a Node.js workload that calls OpenAI or Anthropic is covered by the payload alone, on Node 22,
-24 and 26. Prompt and answer arrive on the span (mock providers), exactly one span per model call, with the placement
-of the
-workload on the resource and the span under the request that made it."""
+"""Node.js coverage (image side): a Node.js workload that calls OpenAI or Anthropic is covered by the payload alone, on
+Node 22, 24 and 26. Prompt and answer arrive on the span (mock providers), exactly one span per model call, with the
+placement of the workload on the resource and the span under the request that made it."""
 
 from __future__ import annotations
 
@@ -173,14 +172,17 @@ def test_the_setup_report_names_what_is_armed_and_the_libraries_found(start_app,
     assert "impact.setup.skipped" not in attrs
     # the wire shape: arrays are arrays of strings, in the span and not joined. The report is looked for by name, in
     # whichever export carried it: the exports of a process are not ordered against each other.
-    on_the_wire = [
-        span
-        for request in mock.requests("/v1/traces")
-        for resource_spans in (request.get("json") or {}).get("resourceSpans", [])
-        for scope_spans in resource_spans["scopeSpans"]
-        for span in scope_spans["spans"]
-        if span["name"] == "impact.setup"
-    ]
+    # (a resend of the report, after a first attempt that got no answer in time, is the same span and counts once)
+    on_the_wire = list(
+        {
+            (span["spanId"], span["startTimeUnixNano"]): span
+            for request in mock.requests("/v1/traces")
+            for resource_spans in (request.get("json") or {}).get("resourceSpans", [])
+            for scope_spans in resource_spans["scopeSpans"]
+            for span in scope_spans["spans"]
+            if span["name"] == "impact.setup"
+        }.values()
+    )
     by_key = {a["key"]: a["value"] for a in only(on_the_wire, "setup span on the wire")["attributes"]}
     assert "arrayValue" in by_key["impact.setup.frameworks"] and "arrayValue" in by_key["impact.setup.untraced"]
 

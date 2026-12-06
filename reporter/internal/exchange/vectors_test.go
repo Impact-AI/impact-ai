@@ -14,8 +14,8 @@ import (
 	"unicode/utf8"
 )
 
-// The shared vectors of the exchange: a byte-for-byte copy of capabilities/ai-coverage/tests/fixtures/exchange-vectors.json
-// of the monorepo, whose intake reads the same file (the kit's mock ingest reads it too, chart/tests/test_mock_ingest.py).
+// The shared vectors of the exchange: a byte-for-byte copy of the test vectors of the
+// impact.ai service, whose intake reads the same file (the kit's mock ingest reads it too, chart/tests/test_mock_ingest.py).
 // It lists every way the body of POST /v1/installs/exchange may be wrong. The kit keeps one copy, next to the mock.
 const vectorsFile = "../../../testing/mock/exchange-vectors.json"
 
@@ -85,7 +85,7 @@ func (v vectors) body(t *testing.T, c vectorCase) []byte {
 	return out
 }
 
-// The rules of the real exchange (capabilities/ai-coverage/go/exchange.go and inventory.go), as far as the body goes. They
+// The rules of the real exchange of the impact.ai service, as far as the body goes. They
 // are ported here to hold the reporter's request to them; TestThePortReadsTheSharedVectorsAsTheFileSays keeps the port
 // honest against the file the real decoder is held to.
 var (
@@ -95,6 +95,8 @@ var (
 	rePortHash    = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	rePortPrefix  = regexp.MustCompile(`^impact_([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)_[A-Za-z0-9_-]{8}$`)
 	rePortVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
+	rePortAccount = regexp.MustCompile(`^[0-9]{12}$`)
+	rePortRegion  = regexp.MustCompile(`^[a-z]{2}(?:-[a-z]+)+-[0-9]$`)
 )
 
 func portPlain(re *regexp.Regexp, value string) bool {
@@ -113,14 +115,21 @@ func portText(value string, runes int) bool {
 	return true
 }
 
+type portCluster struct {
+	UID  string  `json:"uid"`
+	ARN  *string `json:"arn"`
+	Name *string `json:"name"`
+}
+
 type portBody struct {
-	Schema    string `json:"schema"`
-	ProductID string `json:"productId"`
-	Cluster   *struct {
-		UID  string  `json:"uid"`
-		ARN  *string `json:"arn"`
-		Name *string `json:"name"`
-	} `json:"cluster"`
+	Schema    string       `json:"schema"`
+	ProductID string       `json:"productId"`
+	Cluster   *portCluster `json:"cluster"`
+	Target    *struct {
+		Kind      string `json:"kind"`
+		AccountID string `json:"accountId"`
+		Region    string `json:"region"`
+	} `json:"target"`
 	Key *struct {
 		LookupHash    string `json:"lookupHash"`
 		DisplayPrefix string `json:"displayPrefix"`
@@ -135,8 +144,18 @@ func readsLikeTheRealExchange(body []byte) bool {
 	var w portBody
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&w) != nil || w.Schema != Schema || w.Cluster == nil || w.Key == nil || w.Chart == nil {
+	if dec.Decode(&w) != nil || w.Schema != Schema || w.Key == nil || w.Chart == nil {
 		return false
+	}
+	// Exactly one of the cluster and the target; a target is one AWS account and region and nothing else.
+	if (w.Cluster == nil) == (w.Target == nil) {
+		return false
+	}
+	if w.Target != nil {
+		if w.Target.Kind != "aws" || !rePortAccount.MatchString(w.Target.AccountID) || !rePortRegion.MatchString(w.Target.Region) {
+			return false
+		}
+		w.Cluster = &portCluster{UID: "aws:" + w.Target.AccountID + ":" + w.Target.Region}
 	}
 	prefix := rePortPrefix.FindStringSubmatch(w.Key.DisplayPrefix)
 	switch {
@@ -154,7 +173,7 @@ func readsLikeTheRealExchange(body []byte) bool {
 
 func TestThePortReadsTheSharedVectorsAsTheFileSays(t *testing.T) {
 	v := loadVectors(t)
-	if len(v.Cases) < 40 {
+	if len(v.Cases) < 59 {
 		t.Fatalf("%d cases: did the file change shape?", len(v.Cases))
 	}
 	for _, c := range v.Cases {
@@ -243,4 +262,33 @@ func shape(doc any) string {
 	walk("", doc)
 	slices.Sort(paths)
 	return strings.Join(paths, "\n")
+}
+
+// The request of `reporter exchange-aws` carries a target in the place of the cluster, and the real exchange reads it.
+func TestTheRequestOfAnAWSInstallIsOneTheRealExchangeReads(t *testing.T) {
+	v := loadVectors(t)
+	var base struct {
+		ProductID string `json:"productId"`
+	}
+	if err := json.Unmarshal(v.Base, &base); err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t)
+	f.opts.ProductID = base.ProductID
+	f.opts.Target = &Target{Kind: "aws", AccountID: "111122223333", Region: "eu-central-1"}
+	f.ingest.script = []func(w http.ResponseWriter, r seen){reply(200, strings.Replace(success(false), productID, base.ProductID, 1))}
+	if res := f.run(); res.Outcome != Exchanged {
+		t.Fatalf("result = %+v", res)
+	}
+	sent := f.ingest.seen()[0].Body
+	if !readsLikeTheRealExchange(sent) {
+		t.Fatalf("the real exchange would refuse the request: %s", sent)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(sent, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := doc["cluster"]; has {
+		t.Errorf("an install of a target sends no cluster: %s", sent)
+	}
 }

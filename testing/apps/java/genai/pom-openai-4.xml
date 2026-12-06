@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- What the Java AI fixture's newest cell needs: the OpenAI Java SDK 4 and the AWS SDK for Java 2.x, Bedrock Runtime. Only
+     scripts/java_genai_deps.py reads this file, to write the pinned jar lines of the Dockerfile; no build uses it. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>kit.fixture</groupId>
+  <artifactId>genai</artifactId>
+  <version>1</version>
+  <dependencies>
+    <dependency><groupId>com.openai</groupId><artifactId>openai-java</artifactId><version>4.114.0</version></dependency>
+    <dependency><groupId>software.amazon.awssdk</groupId><artifactId>bedrockruntime</artifactId><version>2.59.10</version></dependency>
+  </dependencies>
+</project>

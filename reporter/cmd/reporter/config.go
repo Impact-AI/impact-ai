@@ -44,9 +44,14 @@ type Config struct {
 	// CoverFields adds the auto-cover marker and the impact.ai/* labels to the snapshot. The chart sets it only when the
 	// cover pod is installed or an install token was used, so a server that does not know the fields never sees them.
 	CoverFields bool
-	Listen      string
-	DryRun      bool
-	ShowVersion bool
+	// Copy runs the copy path: the snapshot says so in its capabilities, with the gateway's replicas, and reports the
+	// exporter settings and the pods switched to the gateway.
+	Copy                bool
+	CopyGatewayReplicas int
+	CopyNetworkCapture  bool
+	Listen              string
+	DryRun              bool
+	ShowVersion         bool
 
 	APIServer             string
 	TokenFile             string
@@ -128,6 +133,9 @@ func ParseConfig(args []string, getenv func(string) string, stderr io.Writer) (C
 	releaseNamespace := fs.String("release-namespace", str("IMPACT_RELEASE_NAMESPACE"), "Helm release namespace; defaults to the own namespace (env IMPACT_RELEASE_NAMESPACE)")
 	injection := fs.String("injection", strOr("enabled", "IMPACT_INJECTION"), "enabled when the chart installed the Operator, disabled otherwise (env IMPACT_INJECTION)")
 	coverFields := fs.Bool("cover-fields", boolean("IMPACT_COVER_FIELDS"), "add the auto-cover marker and the impact.ai/* labels of workloads and namespaces to the snapshot (env IMPACT_COVER_FIELDS)")
+	copyPath := fs.Bool("copy", boolean("IMPACT_COPY"), "report the copy path: capabilities, exporter settings by source and the pods switched to the gateway (env IMPACT_COPY)")
+	copyReplicas := fs.Int("copy-gateway-replicas", 0, "the replicas of the kit's gateway, reported with the capabilities")
+	copyCapture := fs.Bool("copy-network-capture", false, "network capture is installed, reported with the capabilities")
 	listen := fs.String("listen", strOr(defaultListen, "IMPACT_LISTEN"), "address for /healthz and /readyz (env IMPACT_LISTEN)")
 	dryRun := fs.Bool("dry-run", false, "build one snapshot, print it as JSON and exit without sending")
 	showVersion := fs.Bool("version", false, "print the version and exit")
@@ -167,6 +175,9 @@ func ParseConfig(args []string, getenv func(string) string, stderr io.Writer) (C
 		ReleaseName:           *releaseName,
 		ReleaseNamespace:      *releaseNamespace,
 		CoverFields:           *coverFields,
+		Copy:                  *copyPath,
+		CopyGatewayReplicas:   *copyReplicas,
+		CopyNetworkCapture:    *copyCapture,
 		Listen:                *listen,
 		DryRun:                *dryRun,
 		ShowVersion:           *showVersion,

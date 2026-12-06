@@ -9,6 +9,7 @@
 const path = require('path');
 const trees = require('./trees');
 const defaults = require('./defaults');
+const coexistence = require('./coexistence');
 const detect = require('./detect');
 const frameworks = require('./frameworks');
 const plan = require('./plan');
@@ -56,6 +57,15 @@ function survey(packages, traced) {
   }
 }
 
+// The tool beside the package; a problem naming it must not cost the stand-down or the report.
+function toolOf(findings, packages, env) {
+  try {
+    return detect.toolOf(findings, packages, env);
+  } catch (error) {
+    return null;
+  }
+}
+
 function start(options) {
   const settings = options || {};
   const env = settings.env || process.env;
@@ -81,9 +91,11 @@ function start(options) {
       cwd: settings.cwd || workingDirectory(),
       entry: argv[1],
       env,
-      wanted: detect.wantedNames((name) => frameworks.isCatalogued(name) || name === 'express' || name === 'koa'),
+      wanted: detect.wantedNames(
+        (name) => frameworks.isCatalogued(name) || name === 'express' || name === 'koa' || name === '@mastra/observability'
+      ),
     });
-    const moduleSystem = detect.moduleSystem(argv[1], execArgv, env.NODE_OPTIONS);
+    const moduleSystem = settings.moduleSystem || detect.moduleSystem(argv[1], execArgv, env.NODE_OPTIONS);
     const table = qualification.load(root);
     const decisions = plan.decide({ packages, moduleSystem, nodeMajor, table, env, tree: tree.name });
     found = survey(packages, plan.tracedSet(decisions));
@@ -97,25 +109,47 @@ function start(options) {
       cache: settings.cache || require.cache,
       globalState: settings.globalState || { 'opentelemetry.js.api.1': globalThis[Symbol.for('opentelemetry.js.api.1')] },
     });
-    if (findings.length) {
+    // The tool beside the package, by name: the package starts next to it only where the coexistence list proves that;
+    // any other tracer keeps the stand-down.
+    const tool = toolOf(findings, packages, env);
+    if (findings.length && !coexistence.alongside(findings, tool, nodeMajor, settings.coexistence)) {
       const detail = detect.describe(findings);
-      setupReport.report('pre-existing', detail, env, root, found);
+      setupReport.report('pre-existing', detail, env, root, Object.assign({}, found, coexistence.attributes(tool, false)));
       return outcome('pre-existing', detail);
     }
 
     applied = defaults.apply(env);
     const runtime = settings.runtime || require('./runtime');
-    const armed = runtime.arm({ tree, env, root, packages, moduleSystem, nodeMajor, table, decisions });
-    const extra = Object.assign(
-      {
-        'impact.setup.instrumentations': armed.armed.join(','),
-        'impact.setup.node.tree': tree.name,
-      },
-      survey(packages, armed.traced)
-    );
-    const skipped = plan.skippedText(decisions, armed.skipped);
-    if (skipped) extra['impact.setup.skipped'] = skipped;
-    armed.suppress(() => setupReport.report('active', '', env, root, extra));
+    let armed = null;
+    // What the report says once the process runs: the same attributes again, with what has gone wrong since (a hook of a
+    // library that threw when the application loaded it). A report with other content is another report (setup-report.claim).
+    const extraOf = (traced) => {
+      const extra = Object.assign(
+        {
+          'impact.setup.instrumentations': armed.armed.join(','),
+          'impact.setup.node.tree': tree.name,
+        },
+        survey(packages, traced),
+        coexistence.attributes(tool, true)
+      );
+      const skipped = plan.skippedText(decisions, armed.skipped);
+      if (skipped) extra['impact.setup.skipped'] = skipped;
+      return extra;
+    };
+    armed = runtime.arm({
+      tree,
+      env,
+      root,
+      packages,
+      moduleSystem,
+      nodeMajor,
+      table,
+      decisions,
+      cwd: settings.cwd || workingDirectory(),
+      entry: argv[1],
+      onSkipped: () => setupReport.report('active', '', env, root, extraOf(plan.tracedSet(decisions))),
+    });
+    armed.suppress(() => setupReport.report('active', '', env, root, extraOf(armed.traced)));
     return outcome('active', armed.armed.join(','));
   } catch (error) {
     return failed(error, env, root, applied, found);

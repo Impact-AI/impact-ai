@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The Pydantic AI workload (app_pydantic_ai.py) on pydantic-ai-slim 2: FastAPI under uvicorn, the agent framework and the
+# OpenAI SDK it calls the model with. No other agent framework, so that a change to this library's pins touches no other
+# library's cells.
+fastapi==0.162.0  # as in requirements.txt
+uvicorn==0.54.0
+openai>=3.50,<4  # pydantic-ai-slim 2.75 needs 3.50 or later
+pydantic-ai-slim[openai]==2.75.0

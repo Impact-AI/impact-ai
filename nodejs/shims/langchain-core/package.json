@@ -1,0 +1,11 @@
+{
+  "name": "@langchain/core",
+  "version": "0.0.0-impact-shim",
+  "private": true,
+  "description": "Stands in for the application's own @langchain/core where OpenInference's LangChain instrumentation requires tracers/base by name while it loads, to extend BaseTracer. It is never the module the application imports: the payload is not on the application's module path.",
+  "exports": {
+    "./tracers/base": "./tracers/base.js",
+    "./package.json": "./package.json"
+  },
+  "license": "Apache-2.0"
+}

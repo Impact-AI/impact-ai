@@ -52,7 +52,7 @@ func syntheticSnapshot(n int, desired func(int) int, envNames, nameLength int) *
 		Schema:     SchemaV1,
 		Cluster:    Cluster{UID: "uid", Provider: "other", KubernetesVersion: "1.31.2"},
 		Reporter:   ReporterInfo{Version: "test", Instance: "i", Mode: "inject"},
-		ObservedAt: "2026-11-03T12:00:00Z", Sequence: 1,
+		ObservedAt: "2026-11-03T12:00:00Z", Sequence: 1, Services: []Service{},
 	}
 	for i := 0; i < n; i++ {
 		s.Workloads = append(s.Workloads, synthetic(i, desired(i), envNames, nameLength, rng))

@@ -79,7 +79,7 @@
         },
         "arn": {
           "type": "string",
-          "description": "The cloud provider's own ID of the cluster, such as the EKS ARN, which is added to every span as cloud.resource_id; the default is empty, and you set it when Cover your AI gives it to you or you want spans tied to the cloud resource.",
+          "description": "The cloud provider's own ID of the cluster, such as the EKS ARN, which is added to every span and log event as cloud.resource_id; the default is empty, and you set it when Cover your AI gives it to you or you want them tied to the cloud resource.",
           "maxLength": 2048,
           "pattern": "^\\S*$"
         }
@@ -87,7 +87,7 @@
     },
     "cloud": {
       "type": "object",
-      "description": "The cloud this cluster runs in, which gives spans an account and a region on nodes that block the instance metadata service; every value is optional, the default is empty, and you set them only on such nodes.",
+      "description": "The cloud this cluster runs in, which gives spans and log events an account and a region on nodes that block the instance metadata service; every value is optional, the default is empty, and you set them only on such nodes.",
       "properties": {
         "provider": {
           "type": "string",
@@ -235,6 +235,72 @@
               "pattern": "^(sha256:[a-f0-9]{64})?$"
             }
           }
+        },
+        "java": {
+          "type": "object",
+          "description": "The image of the Java instrumentation; the defaults are empty in the repository and a release writes its own, so you set them only to test a build.",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "description": "Where the image of the Java instrumentation is pulled from; the default is ghcr.io/impact-ai/autoinstrumentation-java, and you change it only to use your own copy (global.imageRegistry is simpler for a mirror)."
+            },
+            "tag": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "description": "The tag of the image of the Java instrumentation; the default is empty, and the release writes its own version, and you change it only to pin another build."
+            },
+            "digest": {
+              "type": "string",
+              "description": "The sha256 digest of the image of the Java instrumentation; the default is empty, and the release writes its own, and you change it only to a digest you have verified.",
+              "pattern": "^(sha256:[a-f0-9]{64})?$"
+            }
+          }
+        },
+        "dotnet": {
+          "type": "object",
+          "description": "The image of the .NET instrumentation; the defaults are empty in the repository and a release writes its own, so you set them only to test a build.",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "description": "Where the image of the .NET instrumentation is pulled from; the default is ghcr.io/impact-ai/autoinstrumentation-dotnet, and you change it only to use your own copy (global.imageRegistry is simpler for a mirror)."
+            },
+            "tag": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "description": "The tag of the image of the .NET instrumentation; the default is empty, and the release writes its own version, and you change it only to pin another build."
+            },
+            "digest": {
+              "type": "string",
+              "description": "The sha256 digest of the image of the .NET instrumentation; the default is empty, and the release writes its own, and you change it only to a digest you have verified.",
+              "pattern": "^(sha256:[a-f0-9]{64})?$"
+            }
+          }
+        },
+        "obi": {
+          "type": "object",
+          "description": "The image of OpenTelemetry's eBPF Instrumentation (OBI), used only when network capture is on; the defaults are the upstream release this kit was tested with, pinned by digest, and you change them only to use your own copy.",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "description": "Where the image of OBI is pulled from; the default is docker.io/otel/ebpf-instrument, and you change it only to use your own copy (global.imageRegistry is simpler for a mirror)."
+            },
+            "tag": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "description": "The tag of the image of OBI; the default is v1.0.0, and you change it only to pin another build."
+            },
+            "digest": {
+              "type": "string",
+              "description": "The sha256 digest of the image of OBI; the default is the digest of the index of its linux/amd64 and linux/arm64 images, and you change it only to a digest you have verified.",
+              "pattern": "^(sha256:[a-f0-9]{64})?$"
+            }
+          }
         }
       }
     },
@@ -244,7 +310,7 @@
       "properties": {
         "imageRegistry": {
           "type": "string",
-          "description": "A registry host that replaces the host of every image the kit and the Operator run, such as registry.example.com/mirror, except the Operator's unused --collector-image argument; the default is empty, which pulls from ghcr.io, and you set it to pull from your own mirror."
+          "description": "A registry host that replaces the host of every image the kit and the Operator run or name in their arguments, such as registry.example.com/mirror; the default is empty, which pulls from ghcr.io, and you set it to pull from your own mirror."
         }
       }
     },
@@ -329,7 +395,7 @@
     },
     "gateway": {
       "type": "object",
-      "description": "The collector that receives spans from covered workloads and forwards them to impact.ai; the defaults suit most clusters, and you change them only when many workloads send spans.",
+      "description": "The collector that receives spans from covered workloads and log events from workloads that send them, and forwards both to impact.ai; the defaults suit most clusters, and you change them only when many workloads send spans or log events.",
       "properties": {
         "replicas": {
           "type": "integer",
@@ -374,6 +440,175 @@
               }
             }
           }
+        }
+      }
+    },
+    "forward": {
+      "type": "object",
+      "description": "The forward-first gateway of workloads switched to Copy to impact.ai; it is off by default and you turn it on only to switch a workload.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the forward-first gateway runs; the default is false, nothing runs it, and you set it to true when you switch a workload's tracer address to it."
+        },
+        "replicas": {
+          "type": "integer",
+          "description": "How many copies of the forward-first gateway run; the default is 2, the chart refuses fewer while a route exists, and you raise it for availability.",
+          "minimum": 2
+        },
+        "queueMiB": {
+          "type": "integer",
+          "description": "The most MiB of copies waiting for impact.ai in each replica, the oldest dropped and counted beyond it; the default is 64, and you change it only for unusual volumes.",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "routes": {
+          "type": "array",
+          "description": "The routes of the switched workloads, one per tracer address; the default is none, and you list them here unless a Secret you give (existingSecret) holds them.",
+          "items": {
+            "type": "object",
+            "description": "One switched tracer address; it has no default, and you give each route its name, port, protocol and original target.",
+            "required": [
+              "name",
+              "port",
+              "protocol",
+              "target"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "The route's name, which names its Service port; it has no default, and you give lower-case letters, digits and hyphens, at most 40 characters.",
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                "maxLength": 40
+              },
+              "port": {
+                "type": "integer",
+                "description": "The port the route listens on, which the workload's tracer address names; it has no default, and you give a port from 1024 to 65535 that is not 8082.",
+                "minimum": 1024,
+                "maximum": 65535
+              },
+              "protocol": {
+                "type": "string",
+                "description": "How the workload exports: otlp-http, otlp-grpc or relay for any other protocol over HTTP; it has no default, and you choose the one the tracer speaks.",
+                "enum": [
+                  "otlp-http",
+                  "otlp-grpc",
+                  "relay"
+                ]
+              },
+              "target": {
+                "type": "string",
+                "description": "The workload's original address, to which every request is passed on; it has no default, and a target that holds a credential belongs in a Secret you give (existingSecret), never in a value.",
+                "pattern": "^https?://.+"
+              },
+              "base": {
+                "type": "boolean",
+                "description": "Whether an otlp-http target is a base URL to which the tool appends its own paths; the default is false, and you set it for tools that send several paths."
+              },
+              "source": {
+                "type": "string",
+                "description": "The tool whose OpenTelemetry export an otlp-http or otlp-grpc route carries, named in every copy; it has no default, and you give a lower-case id such as traceloop.",
+                "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+              },
+              "decode": {
+                "type": "string",
+                "description": "The decoder that reads a copy of what a relay's target accepted: zipkin, datadog or newrelic; the default is none, which relays without a copy, and you set it for a relay.",
+                "enum": [
+                  "zipkin",
+                  "datadog",
+                  "newrelic"
+                ]
+              }
+            }
+          }
+        },
+        "existingSecret": {
+          "type": "string",
+          "description": "The name of a Secret in the release namespace that holds a routes.json, for targets that carry a credential; the default is empty, and you set it instead of routes."
+        },
+        "ports": {
+          "type": "array",
+          "description": "The name and port of each route of existingSecret, for the Service; the default is none, and you list them only with existingSecret.",
+          "items": {
+            "type": "object",
+            "description": "One route of the Secret; it has no default, and you give its name and port as the Secret does.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "The route's name as the Secret gives it; it has no default, and you give lower-case letters, digits and hyphens.",
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                "maxLength": 40
+              },
+              "port": {
+                "type": "integer",
+                "description": "The route's port as the Secret gives it; it has no default, and you give a port from 1024 to 65535 that is not 8082.",
+                "minimum": 1024,
+                "maximum": 65535
+              }
+            }
+          }
+        },
+        "resources": {
+          "type": "object",
+          "description": "CPU and memory of the forward-first gateway pods; the defaults suit most clusters, and you raise the memory limit with queueMiB.",
+          "properties": {
+            "requests": {
+              "type": "object",
+              "description": "What the scheduler reserves for each forward-first gateway pod; the defaults are 20m of CPU and 64Mi of memory, and you raise them only if the pod is throttled.",
+              "properties": {
+                "cpu": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "description": "The CPU the scheduler reserves for a forward-first gateway pod; the default is 20m, and you raise it if the pod is throttled."
+                },
+                "memory": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "description": "The memory the scheduler reserves for a forward-first gateway pod; the default is 64Mi, and you raise it with the memory limit."
+                }
+              }
+            },
+            "limits": {
+              "type": "object",
+              "description": "The most a forward-first gateway pod may use; the default is 256Mi of memory, and you raise it with queueMiB.",
+              "properties": {
+                "memory": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "description": "The memory a forward-first gateway pod may use before it is restarted; the default is 256Mi, which holds the default queue twice, and you raise it with queueMiB."
+                }
+              }
+            }
+          }
+        },
+        "copy": {
+          "type": "object",
+          "description": "Copy to impact.ai from Cover your AI: the cover pod switches the workloads an admin chose, and the gateway makes the routes they need in one Secret; it is off by default, and you turn it on with forward.enabled and the cover pod.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Whether Cover your AI may switch workloads to the gateway; the default is false, and you set true with forward.enabled and the cover pod, and no forward.routes."
+            },
+            "firstPort": {
+              "type": "integer",
+              "description": "The first port of the gateway's Service that routes may use; the default is 8400, and you change it only when a port of the range is taken.",
+              "minimum": 1024,
+              "maximum": 65535
+            },
+            "ports": {
+              "type": "integer",
+              "description": "How many ports the routes may use, one for each distinct backend the switched workloads export to; the default is 32, and you raise it for more backends.",
+              "minimum": 1,
+              "maximum": 256
+            }
+          },
+          "additionalProperties": false
         }
       }
     },
@@ -482,6 +717,118 @@
                   }
                 }
               }
+            }
+          }
+        },
+        "java": {
+          "type": "object",
+          "description": "Settings of the Java instrumentation; the defaults suit most workloads, and you change them only if its init container is throttled.",
+          "properties": {
+            "resources": {
+              "type": "object",
+              "description": "CPU and memory of the Java init container the Operator adds to a covered pod; the defaults suit most clusters and you change them only if the pod is throttled or restarted.",
+              "properties": {
+                "requests": {
+                  "type": "object",
+                  "description": "What the scheduler reserves for the Java init container the Operator adds to a covered pod; the defaults are 10m of CPU and 16Mi of memory, and you raise them only if the pod is throttled.",
+                  "properties": {
+                    "cpu": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "description": "The CPU the scheduler reserves for the Java init container the Operator adds to a covered pod; the default is 10m, and you raise it if the pod is throttled."
+                    },
+                    "memory": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "description": "The memory the scheduler reserves for the Java init container the Operator adds to a covered pod; the default is 16Mi, and you raise it with the memory limit."
+                    }
+                  }
+                },
+                "limits": {
+                  "type": "object",
+                  "description": "What the Java init container the Operator adds to a covered pod may use at most; the defaults are 64Mi of memory and 200m of CPU, and you raise them only if the pod is throttled or restarted.",
+                  "properties": {
+                    "cpu": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "description": "The most CPU the Java init container the Operator adds to a covered pod may use; the default is 200m, and you raise it if the pod is throttled."
+                    },
+                    "memory": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "description": "The most memory the Java init container the Operator adds to a covered pod may use before Kubernetes restarts it; the default is 64Mi, and you raise it if the pod is restarted for lack of memory."
+                    }
+                  }
+                }
+              }
+            },
+            "volumeLimitSize": {
+              "type": "string",
+              "description": "The most the volume the Java init container fills may hold before Kubernetes evicts the covered pod; the default is 200Mi, and you raise it if the pod is evicted for lack of space."
+            }
+          }
+        },
+        "dotnet": {
+          "type": "object",
+          "description": "Settings of the .NET instrumentation; the defaults suit most workloads, and you change them only if its init container is throttled.",
+          "properties": {
+            "resources": {
+              "type": "object",
+              "description": "CPU and memory of the .NET init container the Operator adds to a covered pod; the defaults suit most clusters and you change them only if the pod is throttled or restarted.",
+              "properties": {
+                "requests": {
+                  "type": "object",
+                  "description": "What the scheduler reserves for the .NET init container the Operator adds to a covered pod; the defaults are 10m of CPU and 16Mi of memory, and you raise them only if the pod is throttled.",
+                  "properties": {
+                    "cpu": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "description": "The CPU the scheduler reserves for the .NET init container the Operator adds to a covered pod; the default is 10m, and you raise it if the pod is throttled."
+                    },
+                    "memory": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "description": "The memory the scheduler reserves for the .NET init container the Operator adds to a covered pod; the default is 16Mi, and you raise it with the memory limit."
+                    }
+                  }
+                },
+                "limits": {
+                  "type": "object",
+                  "description": "What the .NET init container the Operator adds to a covered pod may use at most; the defaults are 64Mi of memory and 200m of CPU, and you raise them only if the pod is throttled or restarted.",
+                  "properties": {
+                    "cpu": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "description": "The most CPU the .NET init container the Operator adds to a covered pod may use; the default is 500m, and you raise it if the pod is throttled."
+                    },
+                    "memory": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "description": "The most memory the .NET init container the Operator adds to a covered pod may use before Kubernetes restarts it; the default is 256Mi, and you raise it if the pod is restarted for lack of memory."
+                    }
+                  }
+                }
+              }
+            },
+            "volumeLimitSize": {
+              "type": "string",
+              "description": "The most the volume the .NET init container fills may hold before Kubernetes evicts the covered pod; the default is 512Mi, and you raise it if the pod is evicted for lack of space."
             }
           }
         }
@@ -596,6 +943,158 @@
             true,
             false
           ]
+        }
+      }
+    },
+    "networkCapture": {
+      "type": "object",
+      "description": "Network capture, an opt-in component that reads the calls of the workloads you name to AI providers from the node with eBPF, for languages without a library route; it is off by default and needs privileges described in docs/network-capture.md.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the network capture DaemonSet is installed; the default is false, and you turn it on only for the workloads in networkCapture.workloads after reading what its pods are allowed to do."
+        },
+        "workloads": {
+          "type": "array",
+          "description": "The workloads to capture and no others, each the namespace and the name of the controller of its pods; the default is empty, and you name at least one when network capture is on.",
+          "items": {
+            "type": "object",
+            "description": "One workload to capture; there is no default, and you add one for each workload you name.",
+            "additionalProperties": false,
+            "required": [
+              "namespace",
+              "name"
+            ],
+            "properties": {
+              "namespace": {
+                "type": "string",
+                "description": "The namespace of the workload; there is no default, you set it to the workload's own, and a name with a wildcard is refused.",
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+              },
+              "name": {
+                "type": "string",
+                "description": "The name of the workload's Deployment, or of the kind below; there is no default, you set it to the workload's own, and a name with a wildcard is refused.",
+                "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+              },
+              "kind": {
+                "type": "string",
+                "description": "The kind of the workload; the default is Deployment, and you set another only for a StatefulSet, DaemonSet, CronJob or Job.",
+                "enum": [
+                  "Deployment",
+                  "StatefulSet",
+                  "DaemonSet",
+                  "CronJob",
+                  "Job"
+                ]
+              }
+            }
+          }
+        },
+        "payloadCapture": {
+          "type": "boolean",
+          "description": "Whether prompts and answers are kept, marked seen on the network; the default is false, which sends provider, model, tokens, status and placement only, and you turn it on only if the content of these calls may leave the cluster."
+        },
+        "bufferBytes": {
+          "type": "integer",
+          "description": "How much of each direction of a call OBI keeps to read it, in bytes; the default is 262144, the most OBI allows, and you lower it only to save memory at the cost of calls whose answers (and token counts) are larger.",
+          "minimum": 1024,
+          "maximum": 262144
+        },
+        "privileged": {
+          "type": "boolean",
+          "description": "Whether the OBI container is privileged; the default is false, which grants six capabilities and drops the rest, and you set true only where a container runtime or node policy makes those not enough."
+        },
+        "kernelBefore511": {
+          "type": "boolean",
+          "description": "Whether to add the capability SYS_RESOURCE that Linux kernels before 5.11 need; the default is false, and you set true only on nodes running such a kernel."
+        },
+        "nodeSelector": {
+          "type": "object",
+          "description": "Labels a node needs to run the network capture pods, besides the operating system and the nodeSelector of the whole kit; the default is empty, and you set it to keep the pods to the nodes of the chosen workloads."
+        },
+        "resources": {
+          "type": "object",
+          "description": "CPU and memory of the OBI container; the defaults suit most nodes and you change them only if it is throttled or restarted.",
+          "properties": {
+            "requests": {
+              "type": "object",
+              "description": "What the scheduler reserves for the OBI container; the defaults are 50m of CPU and 128Mi of memory, and you raise them only if it is throttled.",
+              "properties": {
+                "cpu": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "description": "The CPU the scheduler reserves for the OBI container; the default is 50m, and you raise it if it is throttled."
+                },
+                "memory": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "description": "The memory the scheduler reserves for the OBI container; the default is 128Mi, and you raise it with the memory limit."
+                }
+              }
+            },
+            "limits": {
+              "type": "object",
+              "description": "What the OBI container may use at most; the default is 512Mi of memory and no limit on CPU, and you raise it only if it is restarted.",
+              "properties": {
+                "memory": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "description": "The most memory the OBI container may use before Kubernetes restarts it; the default is 512Mi, and you raise it if it is restarted for lack of memory."
+                }
+              }
+            }
+          }
+        },
+        "filter": {
+          "type": "object",
+          "description": "The filter between OBI and the gateway, which keeps only the model calls and what is allowed of them; the defaults suit most nodes.",
+          "properties": {
+            "resources": {
+              "type": "object",
+              "description": "CPU and memory of the filter container; the defaults suit most nodes and you change them only if it is throttled or restarted.",
+              "properties": {
+                "requests": {
+                  "type": "object",
+                  "description": "What the scheduler reserves for the filter container; the defaults are 10m of CPU and 32Mi of memory, and you raise them only if it is throttled.",
+                  "properties": {
+                    "cpu": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "description": "The CPU the scheduler reserves for the filter container; the default is 10m, and you raise it if it is throttled."
+                    },
+                    "memory": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "description": "The memory the scheduler reserves for the filter container; the default is 32Mi, and you raise it with the memory limit."
+                    }
+                  }
+                },
+                "limits": {
+                  "type": "object",
+                  "description": "What the filter container may use at most; the default is 128Mi of memory and no limit on CPU, and you raise it only if it is restarted.",
+                  "properties": {
+                    "memory": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "description": "The most memory the filter container may use before Kubernetes restarts it; the default is 128Mi, and you raise it if it is restarted for lack of memory."
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }

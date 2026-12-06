@@ -165,6 +165,64 @@ def test_content_arrives_on_the_span(sink):
     assert attrs["gen_ai.usage.input_tokens"] == {"intValue": "7"}
 
 
+def crew_spans():
+    """A crew's spans as OpenInference's CrewAI package makes them: structure, and the application's text beside it."""
+    memory = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(memory))
+    tracer = provider.get_tracer("openinference.instrumentation.crewai")
+    with tracer.start_as_current_span(
+        "Crew_1.kickoff",
+        attributes={
+            "openinference.span.kind": "CHAIN",
+            "crew_id": "c1",
+            "crew_inputs": '{"topic": "the secret plan"}',
+            "crew_tasks": '[{"description": "Research the secret plan"}]',
+            "input.value": "the secret plan",
+        },
+    ) as span:
+        span.add_event("long_term_memory.save", {"value": "the secret plan"})
+        with tracer.start_as_current_span(
+            "get_weather.run",
+            attributes={
+                "openinference.span.kind": "TOOL",
+                "tool.name": "get_weather",
+                "input.value": '{"city": "Paris"}',
+            },
+        ):
+            pass
+    with tracer.start_as_current_span("chat", attributes={"gen_ai.input.messages": "the secret plan"}):
+        pass
+    return memory.get_finished_spans()
+
+
+def exported(spans, environ):
+    sink_spans = {}
+    for rs in impact_exporter.encode_spans(spans, impact_exporter.keeps_content(environ))["resourceSpans"]:
+        for ss in rs["scopeSpans"]:
+            for span in ss["spans"]:
+                sink_spans[span["name"]] = span
+    return sink_spans
+
+
+def test_where_the_workload_asks_for_no_content_an_openinference_span_keeps_only_its_structure():
+    spans = exported(crew_spans(), {"OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "NO_CONTENT"})
+    crew, tool = spans["Crew_1.kickoff"], spans["get_weather.run"]
+    assert {a["key"] for a in crew["attributes"]} == {"openinference.span.kind", "crew_id"}
+    assert "events" not in crew
+    assert {a["key"] for a in tool["attributes"]} == {"openinference.span.kind", "tool.name"}
+    # a span that is not OpenInference's is the business of its own instrumentation's content switch
+    assert any(a["key"] == "gen_ai.input.messages" for a in spans["chat"]["attributes"])
+
+
+@pytest.mark.parametrize("environ", [{}, {"OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "SPAN_ONLY"}])
+def test_otherwise_an_openinference_span_is_sent_as_it_is(environ):
+    crew = exported(crew_spans(), environ)["Crew_1.kickoff"]
+    keys = {a["key"] for a in crew["attributes"]}
+    assert {"crew_inputs", "crew_tasks", "input.value"} <= keys
+    assert [e["name"] for e in crew["events"]] == ["long_term_memory.save"]
+
+
 @pytest.mark.parametrize(
     ("environ", "expected"),
     [
@@ -315,7 +373,7 @@ def test_a_healthy_gateway_is_still_given_every_batch_while_exiting(sink):
 
 
 def test_unreachable_endpoint_fails_quickly_and_quietly(caplog):
-    # AE-7: ingest being down must never reach the application. Port 9 on loopback refuses connections.
+    # Fail open: ingest being down must never reach the application. Port 9 on loopback refuses connections.
     exporter = impact_exporter.ImpactSpanExporter(
         environ={"IMPACT_OTLP_ENDPOINT": "http://127.0.0.1:9", "OTEL_EXPORTER_OTLP_TIMEOUT": "1000"},
         sleep=lambda s: None,

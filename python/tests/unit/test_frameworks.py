@@ -42,21 +42,38 @@ def test_nothing_found_is_two_empty_lists():
 def test_the_ones_the_image_cannot_trace_are_listed_and_marked_untraced():
     found = survey(
         {
-            "crewai": "1.15.35",
+            "dspy": "3.0.4",
             "llama-index-core": "0.14.25",
             "mcp": "2.2.0",
             "openai": "3.42.1",
-            "google-genai": "2.22.0",
+            "mistralai": "2.1.0",
         }
     )
     assert found.frameworks == [
-        "crewai 1.15.35",
+        "dspy 3.0.4",
         "llama-index-core 0.14.25",
         "mcp 2.2.0",
-        "google-genai 2.22.0",
+        "mistralai 2.1.0",
         "openai 3.42.1",
     ]
-    assert found.untraced == ["crewai 1.15.35", "llama-index-core 0.14.25", "mcp 2.2.0", "google-genai 2.22.0"]
+    assert found.untraced == ["dspy 3.0.4", "llama-index-core 0.14.25", "mcp 2.2.0", "mistralai 2.1.0"]
+
+
+def test_google_genai_is_traced_by_the_instrumentation_of_the_same_name():
+    # The Gemini API and Vertex AI, through Google's SDK: opentelemetry-instrumentation-google-genai.
+    assert survey({"google-genai": "2.34.0"}, available=SHIPPED | {"google-genai"}).untraced == []
+    assert survey({"google-genai": "2.34.0"}, available=SHIPPED).untraced == ["google-genai 2.34.0"]
+    off = {"OTEL_PYTHON_DISABLED_INSTRUMENTATIONS": "google-genai"}
+    assert survey({"google-genai": "2.34.0"}, environ=off, available=SHIPPED | {"google-genai"}).untraced == [
+        "google-genai 2.34.0"
+    ]
+
+
+def test_the_older_vertex_ai_sdk_stays_untraced_beside_google_genai():
+    # google-cloud-aiplatform's vertexai module is another library: google-genai's instrumentation does not see it.
+    found = survey({"google-genai": "2.34.0", "google-cloud-aiplatform": "2.7.0"}, available=SHIPPED | {"google-genai"})
+    assert found.frameworks == ["google-cloud-aiplatform 2.7.0", "google-genai 2.34.0"]
+    assert found.untraced == ["google-cloud-aiplatform 2.7.0"]
 
 
 def test_what_the_image_traces_is_never_untraced():
@@ -135,7 +152,30 @@ def test_every_entry_is_a_normalized_distribution_name_and_every_tracer_is_one_t
     for name, entry in frameworks.CATALOG.items():
         assert name == name.lower().replace("_", "-"), name
         assert entry.kind in frameworks.RANK, name
-        assert entry.tracer is None or entry.tracer in {"openai", "anthropic", "openai_agents", "langchain"}, name
+        assert entry.tracer is None or entry.tracer in {
+            "openai",
+            "anthropic",
+            "openai_agents",
+            "langchain",
+            "google-genai",
+            "agno",
+            "llama_index",
+            "pydantic_ai",
+            "google_adk",
+            "mcp",
+            "agent_framework",
+            "semantic_kernel",
+            "autogen",
+            "azure_ai_inference",
+            "azure_ai_agents",
+            "azure_ai_projects",
+            "crewai",
+        }, name
+
+
+def test_crewai_is_traced_by_openinferences_instrumentation_where_the_image_ships_it():
+    assert survey({"crewai": "1.15.45"}, available=SHIPPED | {"crewai"}).untraced == []
+    assert survey({"crewai": "1.15.45"}, available=SHIPPED).untraced == ["crewai 1.15.45"]
 
 
 def test_the_survey_only_reads_the_listing():
@@ -151,3 +191,46 @@ def test_the_attributes_for_the_setup_span_are_two_string_arrays():
         "impact.setup.untraced": ["mcp 2.2.0"],
     }
     assert survey({}).attributes() == {"impact.setup.frameworks": [], "impact.setup.untraced": []}
+
+
+# --- Azure's SDKs trace through a plugin that lives in the workload's own azure-core --------------------------------
+
+
+def test_an_azure_sdk_without_the_azure_core_plugin_is_untraced_and_says_why():
+    dists = {"azure-ai-inference": "1.0.0b9", "azure-core": "1.41.0"}
+    available = {*SHIPPED, "azure_ai_inference"}
+    assert survey(dists, available=available).untraced == ["azure-ai-inference 1.0.0b9"]
+    assert frameworks.missing(dists) == {
+        "azure_ai_inference": (
+            "Impact AI traces azure-ai-inference with azure-core-tracing-opentelemetry installed; "
+            "this workload has no azure-core-tracing-opentelemetry"
+        )
+    }
+
+
+def test_an_azure_sdk_with_the_azure_core_plugin_is_traced():
+    dists = {"azure-ai-inference": "1.0.0b9", "azure-core-tracing-opentelemetry": "1.0.0b13"}
+    assert survey(dists, available={*SHIPPED, "azure_ai_inference"}).untraced == []
+    assert frameworks.missing(dists) == {}
+
+
+def test_a_workload_without_an_azure_sdk_lacks_nothing():
+    assert frameworks.missing({"openai": "3.0.0"}) == {}
+
+
+@pytest.mark.parametrize(
+    ("name", "tracer"),
+    [
+        ("google-adk", "google_adk"),
+        ("mcp", "mcp"),
+        ("agent-framework-core", "agent_framework"),
+        ("semantic-kernel", "semantic_kernel"),
+        ("autogen-agentchat", "autogen"),
+        ("autogen-core", "autogen"),
+        ("azure-ai-agents", "azure_ai_agents"),
+        ("azure-ai-projects", "azure_ai_projects"),
+        ("azure-ai-inference", "azure_ai_inference"),
+    ],
+)
+def test_the_libraries_that_use_the_global_tracer_have_an_instrumentation(name, tracer):
+    assert frameworks.CATALOG[name].tracer == tracer

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""AE-11: agents are first-class. The OpenAI Agents SDK, LangChain and LangGraph are covered by the payload alone.
+"""Agents are first-class. The OpenAI Agents SDK, LangChain and LangGraph are covered by the payload alone.
 
 The qualification with mock models (OpenAI chat, and the Responses API the Agents SDK calls). For each framework an
 agent with one tool runs one round of its loop in a real application image, injected the way the Operator injects it,
@@ -12,8 +12,8 @@ and the spans that reach the gateway must show:
 * all of it in one trace, under the request's server span, with the workload's placement;
 * nothing of the content when the workload asks for none.
 
-What is proven is what is in this file and nothing else. LlamaIndex, CrewAI and MCP are not: the setup report lists them
-as untraced (test_the_setup_report_lists_the_frameworks_and_those_the_image_cannot_trace).
+What is proven is what is in this file and nothing else. MCP is not: the setup report lists it as untraced
+(test_the_setup_report_lists_the_frameworks_and_those_the_image_cannot_trace).
 """
 
 from __future__ import annotations
@@ -283,7 +283,9 @@ def test_the_setup_report_lists_the_frameworks_and_those_the_image_cannot_trace(
         pinned("anthropic"),
         pinned("openai"),
     ]
-    assert attrs["impact.setup.untraced"] == ["crewai 1.15.35", "llama-index-core 0.14.25", pinned("mcp")]
+    # crewai and llama-index-core are traced (their cells pass: python/qualification.json), and MCP's SDK from 2.0 too,
+    # through the global tracer (instrumentors.py): nothing in this image is untraced
+    assert attrs["impact.setup.untraced"] == []
     assert {"openai", "anthropic", "openai_agents", "langchain"} <= set(
         attrs["impact.setup.instrumentations"].split(",")
     )

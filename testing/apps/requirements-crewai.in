@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The CrewAI workload (app_crewai.py) on crewai 1, the series openinference-instrumentation-crewai supports from 1.10.1:
+# FastAPI under uvicorn, CrewAI and the OpenAI SDK it calls the model with. CrewAI refuses Python 3.14, so this fixture
+# has no 3.14 cell. No other agent framework, so that a change to this library's pins touches no other library's cells.
+fastapi==0.162.0  # as in requirements.txt
+uvicorn==0.54.0
+openai==2.54.0  # CrewAI requires openai 2 (<3): the only fixture that does not run the OpenAI SDK of requirements.txt
+crewai==1.15.45

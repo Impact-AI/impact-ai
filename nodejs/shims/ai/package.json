@@ -1,0 +1,12 @@
+{
+  "name": "ai",
+  "version": "0.0.0-impact-shim",
+  "private": true,
+  "type": "module",
+  "description": "Stands in for the application's own ai (the Vercel AI SDK) where @ai-sdk/otel imports two helpers by name. It is never the module the application imports: the payload is not on the application's module path.",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "license": "Apache-2.0"
+}

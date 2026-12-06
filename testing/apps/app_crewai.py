@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""Fixture workload (ASGI): a crew built with CrewAI, with one agent and one tool, and no tracing of its own.
+
+POST /agent/crewai: the agent calls its model through the OpenAI SDK; the mock provider (testing/mock/server.py) answers
+the first call with a call of the tool `get_weather` and the second with the usual answer, one round of an agent loop.
+The app imports CrewAI when it starts, as an application does, so that the overhead measurement counts the
+instrumentation's start in the start time. CrewAI's own usage telemetry is left at its default: injection changes
+none of it.
+"""
+
+import os
+
+from crewai import LLM, Agent, Crew, Task
+from crewai.tools import tool
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+app = FastAPI()
+STUB = os.environ["STUB_URL"]
+
+
+class Ask(BaseModel):
+    prompt: str = "What is the weather in Paris?"
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
+
+
+@app.get("/otel/global-tracer-provider")
+def global_tracer_provider():
+    """The process's global tracer provider (the package never sets it for a library that is given its provider),
+    and the GenAI log-event switch the package leaves as the application had it."""
+    emit_event = os.environ.get("OTEL_INSTRUMENTATION_GENAI_EMIT_EVENT")
+    try:
+        from opentelemetry import trace
+    except ImportError:
+        return {"provider": None, "genaiEmitEvent": emit_event}
+    return {"provider": type(trace.get_tracer_provider()).__name__, "genaiEmitEvent": emit_event}
+
+
+@tool("get_weather")
+def get_weather(city: str) -> str:
+    """Weather of a city."""
+    return f"Sunny in {city}"
+
+
+def weather_crew(prompt: str) -> Crew:
+    llm = LLM(model="openai/gpt-4o-mini", base_url=STUB + "/v1", api_key="sk-test", stream=False)
+    agent = Agent(
+        role="Weather agent",
+        goal="Answer questions about the weather",
+        backstory="Brief.",
+        tools=[get_weather],
+        llm=llm,
+        allow_delegation=False,
+    )
+    task = Task(description=prompt, expected_output="One sentence", agent=agent)
+    return Crew(agents=[agent], tasks=[task])
+
+
+@app.post("/agent/crewai")
+def crewai_agent(ask: Ask):
+    return {"answer": str(weather_crew(ask.prompt).kickoff().raw)}

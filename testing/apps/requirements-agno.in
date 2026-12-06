@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The Agno workload (app_agno.py) on agno 3, the newest series opentelemetry-instrumentation-genai-agno supports (<4):
+# FastAPI under uvicorn, Agno and the OpenAI SDK it calls the model with. No other agent framework, so that a change to
+# this library's pins touches no other library's cells.
+fastapi==0.162.0  # as in requirements.txt
+uvicorn==0.54.0
+openai==3.42.1  # as in requirements.txt: the same OpenAI SDK under every fixture
+agno==3.2.1

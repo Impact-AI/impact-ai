@@ -1,0 +1,15 @@
+{
+  "name": "impact-ai-release-action",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The impact.ai release action: composite action, the scripts it runs (Node under type stripping, no dependencies) and their tests.",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=26" },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}

@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/impact-ai/impact-ai-k8s/reporter/internal/kube"
+	"github.com/impact-ai/impact-autoinstrumentation/reporter/internal/kube"
 )
 
 // ErrNotFound is the one answer a caller acts on; every other failure is a *kube.StatusError, which names the method,
@@ -44,16 +44,21 @@ var (
 
 // Secret is the part of a Secret the hooks read and write.
 type Secret struct {
-	Labels      map[string]string
-	Annotations map[string]string
+	// ResourceVersion is the Secret's version as the API server gave it: a Patch may name it to refuse a change made since.
+	ResourceVersion string
+	Labels          map[string]string
+	Annotations     map[string]string
 	// Data holds the decoded values; they are base64 on the wire.
 	Data map[string][]byte
 }
 
 // Patch is a JSON merge patch (RFC 7386) of a Secret's annotations and data. A nil value removes the entry.
 type Patch struct {
-	Annotations map[string]*string
-	Data        map[string]*[]byte
+	// ResourceVersion, when set, makes the patch a compare-and-set: the API server answers 409 when the Secret changed
+	// since it was read (an *kube.StatusError with Code 409).
+	ResourceVersion string
+	Annotations     map[string]*string
+	Data            map[string]*[]byte
 }
 
 // Store talks to the API server as the pod it runs in.
@@ -151,15 +156,16 @@ func (s *Store) Get(ctx context.Context, namespace, name string) (*Secret, error
 	}
 	var wire struct {
 		Metadata struct {
-			Annotations map[string]string `json:"annotations"`
-			Labels      map[string]string `json:"labels"`
+			ResourceVersion string            `json:"resourceVersion"`
+			Annotations     map[string]string `json:"annotations"`
+			Labels          map[string]string `json:"labels"`
 		} `json:"metadata"`
 		Data map[string][]byte `json:"data"`
 	}
 	if err := s.do(ctx, http.MethodGet, apiPath, "", nil, &wire); err != nil {
 		return nil, err
 	}
-	return &Secret{Labels: wire.Metadata.Labels, Annotations: wire.Metadata.Annotations, Data: wire.Data}, nil
+	return &Secret{ResourceVersion: wire.Metadata.ResourceVersion, Labels: wire.Metadata.Labels, Annotations: wire.Metadata.Annotations, Data: wire.Data}, nil
 }
 
 // Patch applies a JSON merge patch to a Secret. A Secret that is not there is ErrNotFound.
@@ -169,8 +175,15 @@ func (s *Store) Patch(ctx context.Context, namespace, name string, p Patch) erro
 		return errors.Join(err, errors.New("a Secret name is required"))
 	}
 	doc := map[string]any{}
+	meta := map[string]any{}
+	if p.ResourceVersion != "" {
+		meta["resourceVersion"] = p.ResourceVersion
+	}
 	if len(p.Annotations) > 0 {
-		doc["metadata"] = map[string]any{"annotations": p.Annotations}
+		meta["annotations"] = p.Annotations
+	}
+	if len(meta) > 0 {
+		doc["metadata"] = meta
 	}
 	if len(p.Data) > 0 {
 		data := make(map[string]any, len(p.Data))

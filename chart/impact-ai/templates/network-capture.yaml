@@ -1,0 +1,247 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- if include "cluster-kit.networkCaptureEnabled" . }}
+{{- /*
+Network capture, opt-in (docs/network-capture.md). A DaemonSet whose pod has two containers: OBI, which reads the chosen
+workloads' network calls with eBPF, and the capture filter (the reporter image, command capture), which receives OBI's
+spans on the pod's own loopback address, keeps only the model calls and what is allowed of them, and sends those to the
+gateway. The gateway holds the key: nothing here does. The privileges are the only ones of the kit and are stated in one
+place, here and in the README ("Network capture").
+*/ -}}
+{{- $nc := .Values.networkCapture }}
+{{- $workloads := include "cluster-kit.networkCaptureWorkloads" . | fromJsonArray }}
+{{- $bufferBytes := int ($nc.bufferBytes | default 262144) }}
+{{- if or (lt $bufferBytes 1024) (gt $bufferBytes 262144) }}
+{{- fail "networkCapture.bufferBytes must be from 1024 to 262144, the most OBI reads of each direction of a call" }}
+{{- end }}
+{{- $name := include "cluster-kit.networkCaptureName" . }}
+{{- $privileged := $nc.privileged | default false }}
+{{- $selector := dict "kubernetes.io/os" "linux" }}
+{{- $selector = merge $selector (.Values.nodeSelector | default dict) ($nc.nodeSelector | default dict) }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+# Only OBI's container gets the token (a projected volume below): the filter has none.
+automountServiceAccountToken: false
+---
+# Read-only, and never Secrets or ConfigMaps: OBI names the workload of a call by the owner of its pod.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: impact-ai-kit-network-capture
+  labels:
+    {{- include "cluster-kit.clusterLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods, services, nodes]
+    verbs: [list, watch]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: impact-ai-kit-network-capture
+  labels:
+    {{- include "cluster-kit.clusterLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: impact-ai-kit-network-capture
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+data:
+  # The processes OBI attaches to: those of the chosen workloads, by the names Kubernetes gives their pods' owners. Nothing
+  # else on the node is instrumented.
+  obi.yaml: |
+    discovery:
+      instrument:
+        {{- range $workloads }}
+        - k8s_namespace: {{ .namespace | quote }}
+          k8s_{{ .kind }}_name: {{ .name | quote }}
+        {{- end }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cluster-kit.labels" . | nindent 4 }}
+    {{- include "cluster-kit.selectorLabels" (dict "name" "network-capture" "root" .) | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "cluster-kit.selectorLabels" (dict "name" "network-capture" "root" .) | nindent 6 }}
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        {{- include "cluster-kit.labels" . | nindent 8 }}
+        {{- include "cluster-kit.selectorLabels" (dict "name" "network-capture" "root" .) | nindent 8 }}
+      annotations:
+        # A new choice of workloads restarts the pods at once.
+        checksum/config: {{ toJson $workloads | sha256sum | quote }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      # OBI finds the processes of the node by their process IDs. This is what lets it see other pods' processes.
+      hostPID: true
+      terminationGracePeriodSeconds: 30
+      {{- include "cluster-kit.pullSecrets" . | nindent 6 }}
+      nodeSelector:
+        {{- toYaml $selector | nindent 8 }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      containers:
+        - name: obi
+          image: {{ include "cluster-kit.image" (dict "name" "obi" "root" .) | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: OTEL_EBPF_CONFIG_PATH
+              value: /etc/obi/obi.yaml
+            # Spans go to the filter in this pod, as OTLP/JSON. Only the traces endpoint is set: with the general one OBI
+            # would export metrics too.
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: http://127.0.0.1:4318/v1/traces
+            - name: OTEL_EXPORTER_OTLP_TRACES_PROTOCOL
+              value: http/json
+            - name: OTEL_EBPF_KUBE_METADATA_ENABLE
+              value: "true"
+            # Read the payload of the calls to the model providers, and nothing else of it: the filter decides what leaves.
+            - name: OTEL_EBPF_BPF_BUFFER_SIZE_HTTP
+              value: {{ $bufferBytes | quote }}
+            {{- range $provider := list "OPENAI" "ANTHROPIC" "GEMINI" "BEDROCK" "OLLAMA" "QWEN" }}
+            - name: OTEL_EBPF_HTTP_{{ $provider }}_ENABLED
+              value: "true"
+            {{- end }}
+            - name: OTEL_EBPF_HTTP_GENAI_EMBEDDING_ENABLED
+              value: "true"
+            # The workload is never changed: no trace context is injected into its requests.
+            - name: OTEL_EBPF_BPF_CONTEXT_PROPAGATION
+              value: disabled
+            # A missing capability stops OBI at start and names it, instead of a verifier error later.
+            - name: OTEL_EBPF_ENFORCE_SYS_CAPS
+              value: "true"
+          securityContext:
+            {{- if $privileged }}
+            privileged: true
+            {{- else }}
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add:
+                - BPF
+                - PERFMON
+                - NET_RAW
+                - SYS_PTRACE
+                - CHECKPOINT_RESTORE
+                - DAC_READ_SEARCH
+                {{- if $nc.kernelBefore511 }}
+                - SYS_RESOURCE
+                {{- end }}
+            {{- end }}
+          resources:
+            {{- toYaml $nc.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/obi
+              readOnly: true
+            - name: run
+              mountPath: /var/run/obi
+            - name: cgroup
+              mountPath: /sys/fs/cgroup
+            - name: tracefs
+              mountPath: /sys/kernel/tracing
+            - name: kube-api
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+        - name: filter
+          image: {{ include "cluster-kit.image" (dict "name" "reporter" "root" .) | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - capture
+            - --listen=127.0.0.1:4318
+            - --health-listen=:8083
+            - {{ printf "--forward-endpoint=http://%s.%s.svc:4318" (include "cluster-kit.gatewayName" .) .Release.Namespace | quote }}
+            - {{ printf "--workloads=%s" (include "cluster-kit.networkCaptureWorkloadList" . ) | quote }}
+            {{- if $nc.payloadCapture }}
+            - --content
+            {{- end }}
+          ports:
+            - name: health
+              containerPort: 8083
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: health}
+            periodSeconds: 20
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            {{- toYaml $nc.filter.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        - name: run
+          emptyDir: {}
+        - name: cgroup
+          hostPath:
+            path: /sys/fs/cgroup
+        # OBI v0.12 and later need it on recent kernels to keep their checks working.
+        - name: tracefs
+          hostPath:
+            path: /sys/kernel/tracing
+            type: Directory
+        - name: kube-api
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3607
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
+{{- end }}

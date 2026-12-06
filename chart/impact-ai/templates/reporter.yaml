@@ -22,7 +22,7 @@ rules:
     resources: [namespaces]
     verbs: [get, list]
   - apiGroups: [""]
-    resources: [nodes, pods]
+    resources: [nodes, pods, services]
     verbs: [list]
   - apiGroups: [apps]
     resources: [deployments, statefulsets, daemonsets]
@@ -100,6 +100,14 @@ spec:
             - {{ printf "--injection=%s" (ternary "enabled" "disabled" (not (empty (include "cluster-kit.operatorEnabled" .)))) | quote }}
             {{- if include "cluster-kit.coverFields" . }}
             - "--cover-fields"
+            {{- end }}
+            {{- if include "cluster-kit.copyEnabled" . }}
+            # Copy to impact.ai: the snapshot says the kit applies it, and reports exporter settings and switched pods.
+            - "--copy"
+            - {{ printf "--copy-gateway-replicas=%d" (int .Values.forward.replicas) | quote }}
+            {{- if .Values.networkCapture.enabled }}
+            - "--copy-network-capture"
+            {{- end }}
             {{- end }}
             {{- with .Values.cluster.name }}
             - {{ printf "--cluster-name=%s" . | quote }}

@@ -91,12 +91,33 @@ def is_llm_span(span: dict) -> bool:
     return span["name"] != "impact.setup" and any(key.startswith(("gen_ai.", "llm.")) for key in span["attrs"])
 
 
+def innermost(spans: list[dict]) -> list[dict]:
+    """The model calls that have no model call below them: a framework that calls a traced provider SDK (the OpenAI
+    Agents SDK, LangChain and Google's Agent Development Kit over a provider) makes a span of its own for the call, and
+    the provider's span is its child; the call counts once, as its innermost span (the way Impact AI counts it, and the
+    Python matrix). A call with one span is its own innermost."""
+    parents = {s.get("parentSpanId") for s in spans if s.get("parentSpanId")}
+    return [s for s in spans if s["spanId"] not in parents]
+
+
 def llm_spans(mock: Mock) -> list[dict]:
-    return [s for s in mock.spans() if is_llm_span(s)]
+    """The model calls so far, each once: the innermost of the spans that carry model-call attributes."""
+    return innermost([s for s in mock.spans() if is_llm_span(s)])
 
 
 def setup_reports(mock: Mock) -> list[dict]:
-    return [s for s in mock.spans() if s["name"] == "impact.setup"]
+    """The setup reports the mock received, a resend of one counted once: the package sends a report again a second
+    later when its first attempt got no answer in half a second, and a busy runner makes that happen to a report that
+    did arrive (the same span id and start time)."""
+    seen, reports = set(), []
+    for s in mock.spans():
+        if s["name"] != "impact.setup":
+            continue
+        key = (s.get("spanId"), s.get("startTimeUnixNano"))
+        if key not in seen:
+            seen.add(key)
+            reports.append(s)
+    return reports
 
 
 def only(items: list[dict], what: str) -> dict:
@@ -133,7 +154,8 @@ def ask(app: Container, provider: str, prompt: str = PROMPT) -> tuple[int, objec
 
 
 def settle(mock: Mock, expected: int, *, quiet: float = 1.2, timeout: float = 30) -> list[dict]:
-    """Wait for `expected` model-call spans, then for a quiet moment in which no further one arrives; return them all.
+    """Wait for `expected` model calls (each as its innermost span), then for a quiet moment in which no further one
+    arrives; return them all.
 
     A duplicate of a span arrives in a later batch than the span itself, so a count taken the moment the expected
     number is in would miss it.

@@ -6,6 +6,7 @@
 go = "1.27.3"
 python = "3.13.18"
 uv = "0.13.6"
+node = "26.10.0"  # the release action's tests, on the Node.js its action.yml pins (actions/setup-node), and the setup command's
 helm = ["3.22.1", "4.3.1"]  # the first is the one on the PATH; the end-to-end suite installs once with the second
 kind = "0.33.0"
 kubectl = "1.34.13"

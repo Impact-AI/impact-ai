@@ -1,0 +1,8 @@
+{
+  "name": "fixture-adk-1-old",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@google/adk": "1.0.0"
+  }
+}

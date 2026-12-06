@@ -72,6 +72,17 @@ def test_the_summary_orders_the_workloads_and_keeps_the_worst_of_each_number(dir
     assert [c["rerun"] for c in summary["combos"]] == [False, True, False, False]
 
 
+def test_a_workload_that_calls_a_library_of_its_own_is_named_by_it_after_the_plain_one(directory):
+    rec = record("python", "3.12", "uvicorn", 1.1, 19.0, 0.9)
+    rec.update(id="python3.12-uvicorn-google-genai", library="google-genai")
+    (directory / "combos" / f"{rec['id']}.json").write_text(json.dumps(rec))
+    summary = overhead_report.summarize(overhead_report.load(directory), "0.3.0")
+    names = [c["workload"] for c in summary["combos"]]
+    assert names.index("Python 3.12, uvicorn, calling google-genai") == names.index("Python 3.12, uvicorn") + 1
+    assert summary["worst"]["cpuMsPerCall"] == 1.1
+    assert "| Python 3.12, uvicorn, calling google-genai | +1.10 ms |" in overhead_report.render(summary)
+
+
 def test_the_markdown_is_a_table_with_the_budget_and_how_it_was_measured(directory):
     text = overhead_report.render(overhead_report.summarize(overhead_report.load(directory), "0.3.0"))
     assert text.startswith("# Overhead of the injected instrumentation, release 0.3.0")
@@ -241,3 +252,31 @@ def test_a_nodejs_digest_needs_the_block_the_chart_has_for_it(tmp_path):
     values.write_text(block.sub("", text, count=1))
     with pytest.raises(SystemExit, match="values.yaml: no empty tag and digest for images.nodejs"):
         stamp_chart.stamp(copy, "1.2.3", {"python": digest, "reporter": digest, "nodejs": digest})
+
+
+def test_a_jvm_and_a_dotnet_workload_are_judged_and_reported_by_the_budget_of_their_runtime(directory):
+    for rec, budget in (
+        (record("java", "21", "httpserver", 0.8, 55.0, 2.8), {"memory_mib": 64.0, "start_s": 3.0}),
+        (record("dotnet", "10.0", "aspnetcore", 0.5, 31.0, 0.9), {"memory_mib": 64.0, "start_s": 2.0}),
+    ):
+        rec["budget"] = {"cpu_ms_per_call": 1.5, **budget}
+        rec["library"] = "the OpenAI Java SDK" if rec["runtime"] == "java" else "Microsoft.Extensions.AI"
+        (directory / "combos" / f"{rec['id']}.json").write_text(json.dumps(rec))
+    summary = overhead_report.summarize(overhead_report.load(directory), "0.4.0")
+    assert summary["budget"] == {"cpuMsPerCall": 1.5, "memoryMiB": 40.0, "startSeconds": 2.0}
+    assert summary["budgets"] == {
+        "dotnet": {"cpuMsPerCall": 1.5, "memoryMiB": 64.0, "startSeconds": 2.0},
+        "java": {"cpuMsPerCall": 1.5, "memoryMiB": 64.0, "startSeconds": 3.0},
+    }
+    text = overhead_report.render(summary)
+    assert "| Java 21, the JDK's HTTP server, calling the OpenAI Java SDK | +0.80 ms | +55.0 MiB | +2.80 s |" in text
+    assert "| .NET 10.0, ASP.NET Core, calling Microsoft.Extensions.AI |" in text
+    assert "| Budget, Java | +1.50 ms | +64.0 MiB | +3.00 s |" in text
+    assert "| Budget, .NET | +1.50 ms | +64.0 MiB | +2.00 s |" in text
+    assert "for Java it is +64 MiB and +3 s" in text and "for .NET it is +64 MiB and +2 s" in text
+    # a release without them says nothing of them
+    only_python = overhead_report.summarize(
+        [r for r in overhead_report.load(directory) if r["runtime"] in ("python", "node")], "0.4.0"
+    )
+    assert only_python["budgets"] == {}
+    assert "Budget, " not in overhead_report.render(only_python)
