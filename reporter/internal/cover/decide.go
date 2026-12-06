@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Pod is the part of a pod being created that the decision reads. Annotations and Labels hold every key the pod has
@@ -124,7 +125,7 @@ func (d *Decider) DecideContext(ctx context.Context, p Pod) Decision {
 		}
 		ops := d.patch(p, e)
 		if err := ValidatePatch(ops); err != nil {
-			d.log().Error("the cover patch was refused; the pod is admitted untouched", "workload", name(p.Namespace, c), "error", err)
+			d.log().Error("the cover patch was refused; the pod is admitted untouched", "workload", name(p.Namespace, c), "error", oneLine(err.Error()))
 			return Decision{Workload: c, Reason: ReasonRefused}
 		}
 		level := slog.LevelInfo
@@ -137,11 +138,28 @@ func (d *Decider) DecideContext(ctx context.Context, p Pod) Decision {
 	return d.left(p, Decision{Reason: ReasonNotListed})
 }
 
-func name(namespace string, w Workload) string { return namespace + "/" + w.Kind + "/" + w.Name }
+// name is how the log names a workload: namespace/kind/name, on one line.
+func name(namespace string, w Workload) string {
+	return oneLine(namespace + "/" + w.Kind + "/" + w.Name)
+}
+
+// oneLine keeps a value taken from an admission request on one line of the log. Mutating admission runs before the API
+// server validates the object, so a request can carry a line break in a name; the reporter logs JSON, which escapes
+// it, and oneLine holds each entry to one line whatever the handler: line breaks first (the form code scanning knows),
+// then every other control character and Unicode's line and paragraph separators.
+func oneLine(value string) string {
+	value = strings.ReplaceAll(strings.ReplaceAll(value, "\n", " "), "\r", " ")
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return ' '
+		}
+		return r
+	}, value)
+}
 
 // left logs why a pod was left alone, with names only.
 func (d *Decider) left(p Pod, dec Decision) Decision {
-	d.log().Debug("pod left alone", "namespace", p.Namespace, "reason", dec.Reason)
+	d.log().Debug("pod left alone", "namespace", oneLine(p.Namespace), "reason", dec.Reason)
 	return dec
 }
 

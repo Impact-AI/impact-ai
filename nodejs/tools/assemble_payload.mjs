@@ -108,9 +108,12 @@ export function authorNames(manifest) {
   const names = new Set();
   const take = (value) => {
     const text = typeof value === 'string' ? value : value && value.name;
-    // names only: an e-mail address or a URL of a third party does not belong in an index we publish
-    // and no angle bracket left over from a nested or unclosed <...>, so nothing of markup reaches the index either
-    const name = String(text || '').replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(/\([^)]*\)/g, '').trim();
+    // names only: an e-mail address or a URL of a third party does not belong in an index we publish. In npm's
+    // "Name <e-mail> (url)" the name comes first, so the name ends where the first "<" begins: no e-mail address, and
+    // nothing of markup, can follow it into the index
+    const raw = String(text || '');
+    const cut = raw.indexOf('<');
+    const name = (cut < 0 ? raw : raw.slice(0, cut)).replace(/>/g, '').replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
     if (name && !name.includes('@')) names.add(name);
   };
   take(manifest.author);

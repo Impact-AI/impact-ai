@@ -75,7 +75,7 @@ for (const [name, version, outside] of [
   test(name + ' ' + version + (outside ? ' is outside' : ' is inside') + ' the range this image traces', () => {
     const why = frameworks.outsideRange(name, version);
     assert.equal(Boolean(why), outside, why);
-    if (outside) assert.match(why, new RegExp(name.replace(/[/@]/g, '.') + ' ' + String(version).replace(/\./g, '\\.') + ' installed, supported '));
+    if (outside) assert.ok(why.startsWith(`${name} ${version} installed, supported `), why);
   });
 }
 

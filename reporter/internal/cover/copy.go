@@ -267,7 +267,7 @@ func (c *Copier) Patch(ctx context.Context, p Pod, e CopyEntry, workload string)
 		ch, why, ok := choose(ct.Env)
 		if !ok {
 			if why != "" {
-				log.Info("an exporter setting cannot be switched", "workload", workload, "container", ct.Name, "reason", why)
+				log.Info("an exporter setting cannot be switched", "workload", workload, "container", oneLine(ct.Name), "reason", why)
 			}
 			continue
 		}
@@ -276,7 +276,7 @@ func (c *Copier) Patch(ctx context.Context, p Pod, e CopyEntry, workload string)
 		}
 		port, err := c.Ports.Port(ctx, ch.spec)
 		if err != nil {
-			log.Error("the route could not be made; the pod is left alone", "workload", workload, "container", ct.Name, "error", err)
+			log.Error("the route could not be made; the pod is left alone", "workload", workload, "container", oneLine(ct.Name), "error", oneLine(err.Error()))
 			return nil
 		}
 		value := c.Gateway + ":" + strconv.Itoa(port) + ch.suffix
@@ -298,7 +298,7 @@ func (c *Copier) Patch(ctx context.Context, p Pod, e CopyEntry, workload string)
 	routes = slices.Compact(routes)
 	ops = append(ops, copyMarkerOps(p, strings.Join(routes, ","))...)
 	if err := ValidatePatch(ops); err != nil {
-		log.Error("the copy patch was refused; the pod is admitted untouched", "workload", workload, "error", err)
+		log.Error("the copy patch was refused; the pod is admitted untouched", "workload", workload, "error", oneLine(err.Error()))
 		return nil
 	}
 	log.Info("pod switched to the gateway", "workload", workload, "routes", routes)
