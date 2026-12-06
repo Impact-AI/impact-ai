@@ -4,8 +4,9 @@
 
 Scorecard, dependency review and CodeQL grant nothing at the top and run where the repository is public (the Scorecard
 API publishes public repositories only; dependency review and code scanning need GitHub Code Security in a private
-one). Dependency review allows exactly the known vulnerabilities of the test fixtures that testing/apps/osv-scanner.toml
-names with its reasons, so that a release's pull request fails only on a new one. The kind shards run on the newest
+one). Dependency review allows exactly the known vulnerabilities that the osv-scanner.toml files name with their reasons
+(the test fixtures', and advisories that only name a stand-in of the payload), so that a release's pull request fails
+only on a new one. The kind shards run on the newest
 Kubernetes as on the oldest, so that the range the chart installs on is tested at both ends.
 """
 
@@ -50,15 +51,25 @@ def test_the_dependency_review_reads_its_settings_from_the_checked_out_file():
 
 def test_the_dependency_review_allows_exactly_the_known_vulnerabilities_of_the_test_fixtures():
     config = yaml.safe_load((ROOT / ".github" / "dependency-review-config.yml").read_text())
-    entries = tomllib.loads((ROOT / "testing" / "apps" / "osv-scanner.toml").read_text())["IgnoredVulns"]
-    ids = [entry["id"] for entry in entries]
-    assert all(re.fullmatch(r"GHSA(-[0-9a-z]{4}){3}", ghsa) for ghsa in ids), (
-        "GitHub's ids, the only ones dependency review allows; OSV-Scanner matches their aliases too"
-    )
-    assert len(set(ids)) == len(ids)
-    assert all(entry.get("reason") and entry.get("ignoreUntil") for entry in entries), "each says why and until when"
+    files = [ROOT / "testing" / "apps" / "osv-scanner.toml", ROOT / "nodejs" / "trees" / "osv-scanner.toml"]
+    found = sorted(path for path in ROOT.rglob("osv-scanner.toml") if "node_modules" not in path.parts)
+    assert found == sorted(files), "each file names what it covers; a new one is read here too"
+    ids = set()
+    for path in files:
+        entries = tomllib.loads(path.read_text())["IgnoredVulns"]
+        own = [entry["id"] for entry in entries]
+        assert all(re.fullmatch(r"GHSA(-[0-9a-z]{4}){3}", ghsa) for ghsa in own), (
+            "GitHub's ids, the only ones dependency review allows; OSV-Scanner matches their aliases too"
+        )
+        assert len(set(own)) == len(own), path
+        assert all(entry.get("reason") and entry.get("ignoreUntil") for entry in entries), (
+            "each says why and until when"
+        )
+        ids.update(own)
     assert config["fail-on-severity"] == "moderate"
-    assert sorted(config["allow-ghsas"]) == sorted(ids), "the dependency review allows what osv-scanner.toml names"
+    allowed = config["allow-ghsas"]
+    assert len(set(allowed)) == len(allowed)
+    assert sorted(allowed) == sorted(ids), "the dependency review allows what the osv-scanner.toml files name"
 
 
 def test_go_is_installed_before_codeql_initializes_its_tracing_wrapper():

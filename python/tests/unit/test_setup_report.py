@@ -201,6 +201,13 @@ def test_a_report_is_claimed_once_per_container(tmp_path):
     assert setup_report.claim("failed", "boom", environ=env, root="/other") is True  # another payload
 
 
+def test_the_marker_is_readable_by_its_owner_only(tmp_path):
+    env = {"IMPACT_STATE_DIR": str(tmp_path)}
+    assert setup_report.claim("active", "fastapi", environ=env, root="/r") is True
+    (marker,) = tmp_path.iterdir()
+    assert marker.stat().st_mode & 0o077 == 0, oct(marker.stat().st_mode)
+
+
 def test_a_report_with_other_frameworks_is_a_different_report(tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(setup_report, "send_in_background", lambda payload, *, environ: sent.append(payload))

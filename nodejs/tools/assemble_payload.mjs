@@ -109,7 +109,8 @@ export function authorNames(manifest) {
   const take = (value) => {
     const text = typeof value === 'string' ? value : value && value.name;
     // names only: an e-mail address or a URL of a third party does not belong in an index we publish
-    const name = String(text || '').replace(/<[^>]*>/g, '').replace(/\([^)]*\)/g, '').trim();
+    // and no angle bracket left over from a nested or unclosed <...>, so nothing of markup reaches the index either
+    const name = String(text || '').replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(/\([^)]*\)/g, '').trim();
     if (name && !name.includes('@')) names.add(name);
   };
   take(manifest.author);

@@ -104,6 +104,11 @@ test('authors are names only: no e-mail address, no home page', () => {
   assert.deepEqual(names, ['Ada Lovelace', 'Grace Hopper', 'Linus']);
 });
 
+test('an author name keeps no angle bracket of nested or unclosed markup', () => {
+  const names = assemble.authorNames({ author: 'Mallory <scr<script>ipt>', contributors: ['Eve <unclosed'] });
+  assert.deepEqual(names, ['Eve unclosed', 'Mallory ipt']);
+});
+
 test('the same package in two trees is listed once, two versions are two entries', () => {
   const [one, two, out] = [scratch(), scratch(), scratch()];
   installed(one, 'api', '1.10.0', { license: 'Apache-2.0' }, { LICENSE: 'x' });

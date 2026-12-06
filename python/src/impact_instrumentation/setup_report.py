@@ -59,7 +59,8 @@ def claim(state: str, detail: str, *, environ: Mapping[str, str], root: str) -> 
     key = f"{zlib.crc32(data):08x}{zlib.adler32(data):08x}"  # builtin modules: hashlib would cost ~10 ms per process
     for directory in (environ.get(STATE_DIR_ENV) or "/tmp", root):  # noqa: S108 - per-container scratch space
         try:
-            os.close(os.open(os.path.join(directory, MARKER_PREFIX + key), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+            # an empty marker that only its owner reads: O_EXCL alone decides which process reports, whatever its mode
+            os.close(os.open(os.path.join(directory, MARKER_PREFIX + key), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         except FileExistsError:
             return False
         except OSError:
