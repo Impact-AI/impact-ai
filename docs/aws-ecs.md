@@ -22,7 +22,7 @@ if the secret uses a key you manage). The application container's environment ho
    ```sh
    (
      set -eu
-     version=<kit version>   # the release your page pins, for example 0.4.0
+     version=<kit version>   # the release your page pins, for example 0.4.1
      os=$(uname -s | tr '[:upper:]' '[:lower:]')   # linux or darwin
      arch=$(uname -m); case "$arch" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; esac
      file=reporter-$os-$arch

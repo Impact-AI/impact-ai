@@ -28,27 +28,35 @@ GATES = {
 }
 METRICS = tuple(GATES)
 
-# The JVM and .NET load more than a Python or Node.js process, so memory and start time have figures of their own; the
-# CPU
-# per model call is the same for every runtime. The recommended option of the definition: +64 MiB and +3 s on the JVM,
-# +64 MiB
-# and +2 s on .NET (the first measurement, with the agents' reduced scope in place, confirms or revises them).
+# The JVM and .NET load more than a Python or Node.js process, so they have budgets of their own, as decided after the
+# first measurement with the agents' reduced scope in place (the definition's overhead budget decision, answered on
+# 2026-12-01): .NET's proposed +64 MiB and +2 s were confirmed, with every runtime's +1.5 ms of CPU per model call; the
+# JVM's were revised to +3 ms of CPU per model call, +160 MiB and +5 s, above the highest medians CI had measured.
 RUNTIME_GATES = {
-    "java": {"memory_mib": (64.0, "MiB"), "start_s": (3.0, "s")},
+    "java": {"cpu_ms_per_call": (3.0, "ms"), "memory_mib": (160.0, "MiB"), "start_s": (5.0, "s")},
     "dotnet": {"memory_mib": (64.0, "MiB"), "start_s": (2.0, "s")},
 }
 
 
-def gates_for(runtime: str) -> dict[str, tuple[float, str]]:
-    """The budget of a runtime's workloads, by metric."""
-    return {**GATES, **RUNTIME_GATES.get(runtime, {})}
+# A library whose own steps cost more than its runtime's budget has one of its own, as the definition decided on
+# 2026-12-01 for CrewAI: its package traces the crew, agent and tool steps with their content, measured +2.3 to +2.5 ms
+# of CPU per model call (spread over the OpenTelemetry SDK, OpenInference's serialization and CrewAI's event hooks), and
+# nothing in the kit alone brings it to +1.5; it is held to +3 ms, every other library to its runtime's budget.
+LIBRARY_GATES = {
+    "crewai": {"cpu_ms_per_call": (3.0, "ms")},
+}
+
+
+def gates_for(runtime: str, library: str | None = None) -> dict[str, tuple[float, str]]:
+    """The budget of a runtime's workloads, by metric, and of a workload of a library that has one of its own."""
+    return {**GATES, **RUNTIME_GATES.get(runtime, {}), **LIBRARY_GATES.get(library or "", {})}
 
 
 @dataclass(frozen=True)
 class Side:
     """What one side of a round measured."""
 
-    cpu_ms_per_call: float  # CPU time of the container's cgroup over the measured calls, per call
+    cpu_ms_per_call: float  # CPU time of the container's cgroup over the measured calls, per model call they made
     memory_mib: float  # working set after the calls (memory.current less inactive file cache), settled: harness.settle
     start_s: float  # from starting the workload to its first answer on the probe
     init_s: float = 0.0  # the init container's copy of the payload, before the workload starts: published, not judged
@@ -97,13 +105,14 @@ def median(values: Sequence[float]) -> float:
     return statistics.median(values)
 
 
-def judge(rounds: Sequence[Round], runtime: str = "python") -> Verdict:
-    """The verdict of one measurement: the median of the paired differences against each budget of the runtime."""
+def judge(rounds: Sequence[Round], runtime: str = "python", library: str | None = None) -> Verdict:
+    """The verdict of one measurement: the median of the paired differences against each budget of the runtime, or of
+    the library where it has one of its own."""
     if not rounds:
         raise ValueError("a measurement has at least one round")
     differences = paired_differences(rounds)
     medians = {metric: median(values) for metric, values in differences.items()}
-    gates = gates_for(runtime)
+    gates = gates_for(runtime, library)
     return Verdict(
         differences=differences,
         median=medians,

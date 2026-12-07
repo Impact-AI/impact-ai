@@ -5,6 +5,7 @@ the reporter); the uninstall steps in the README are the ones the script runs.""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -374,6 +375,52 @@ def run_release_in_a_copy(tmp_path: Path, security: str, **env: str | None) -> t
     return result, calls
 
 
+def overhead_records(directory: Path, *, leave_out: str = "") -> Path:
+    """A record of every workload of python/tests/overhead/combos.py, as the release's overhead jobs keep them."""
+    sys.path.insert(0, str(ROOT / "python" / "tests" / "overhead"))
+    from combos import all_combos  # noqa: PLC0415 - the test tree's own list of workloads
+
+    directory.mkdir()
+    for combo in all_combos():
+        if combo.id == leave_out:
+            continue
+        record = {
+            "id": combo.id,
+            "runtime": combo.runtime,
+            "version": combo.version,
+            "server": combo.server,
+            "library": combo.library,
+            "rounds": 3,
+            "calls": 300,
+            "warmup": combo.warmup or 100,
+            "machine": {"pinned": combo.runtime != "node", "cpus": None},
+            "attempts": [{"ok": True}],
+            "median": {"cpu_ms_per_call": 0.5, "memory_mib": 20.0, "start_s": 0.5},
+            "init_copy_s": 0.2,
+            "ok": True,
+        }
+        (directory / f"{combo.id}.json").write_text(json.dumps(record))
+    return directory
+
+
+def test_a_release_stamps_the_overhead_its_overhead_jobs_measured_and_measures_nothing_itself(tmp_path):
+    result, calls, _ = rehearse_release(tmp_path, OVERHEAD_RECORDS=str(overhead_records(tmp_path / "records")))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "from the records of the release's overhead jobs" in result.stdout
+    assert "== measure the overhead" not in result.stdout
+    report = (tmp_path / "copy" / "build" / "release" / "overhead" / "OVERHEAD.md").read_text()
+    assert report.startswith("# Overhead of the injected instrumentation, release 9.9.9")
+    assert "| Worst, Java |" in report and "| Worst, .NET |" in report
+
+
+def test_a_release_without_the_record_of_a_workload_stops_before_anything_is_pushed(tmp_path):
+    records = overhead_records(tmp_path / "records", leave_out="java21-httpserver")
+    result, calls, _ = rehearse_release(tmp_path, OVERHEAD_RECORDS=str(records))
+    assert result.returncode != 0
+    assert "no overhead record of java21-httpserver" in result.stderr
+    assert not [call for call in calls if "--push" in call], "nothing was pushed"
+
+
 def test_a_release_with_a_placeholder_in_security_md_stops_before_anything_is_pushed(tmp_path):
     marker = release_guard_marker()
     planted = (ROOT / "SECURITY.md").read_text() + f"\n* By e-mail: <contact {marker}>\n"
@@ -673,6 +720,7 @@ if tool == "helm" and args[:2] == ["show", "values"]:
 OVERHEAD_STUB = """#!/usr/bin/env bash
 mkdir -p "$2"
 echo '{"schema": "impact.overhead.v1", "ok": true, "worst": {"cpuMsPerCall": 1, "memoryMiB": 10, "startSeconds": 1},
+  "byRuntime": {"python": {"cpuMsPerCall": 1, "memoryMiB": 10, "startSeconds": 1, "workloads": 1}},
   "combos": [1]}' >"$2/results.json"
 echo "# Overhead" >"$2/OVERHEAD.md"
 """
@@ -755,6 +803,10 @@ def rehearse_release(tmp_path: Path, **env: str) -> tuple[subprocess.CompletedPr
     )
     (copy / "scripts" / "check_internal_details.py").write_text("")
     (copy / "scripts" / "overhead.sh").write_text(OVERHEAD_STUB)
+    # the workloads a report assembled from the overhead jobs' records must hold (overhead_report.py --expect-all)
+    workloads = copy / "python" / "tests" / "overhead"
+    workloads.mkdir(parents=True)
+    shutil.copy(ROOT / "python" / "tests" / "overhead" / "combos.py", workloads / "combos.py")
     (copy / "scripts" / "python-cells.sh").write_text(CELLS_STUB)
     (copy / "scripts" / "build-reporter-binaries.sh").write_text(REPORTER_STUB)
     (copy / "lambda").mkdir()

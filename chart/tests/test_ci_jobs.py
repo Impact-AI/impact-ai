@@ -49,13 +49,13 @@ def test_a_pull_request_and_a_push_to_main_run_the_test_parts_only_whatever_they
         assert (jobs["e2e"], jobs["e2e-oldest"], jobs["overhead"]) == (False, False, False), event
 
 
-def test_a_release_runs_the_suite_on_both_versions_and_every_cell_and_leaves_overhead_to_make_release(tmp_path):
+def test_a_release_runs_the_suite_on_both_versions_every_cell_and_the_overhead_of_every_part(tmp_path):
     jobs = ci_jobs.select("release", [], [])
-    assert (jobs["test"], jobs["e2e"], jobs["e2e-oldest"], jobs["overhead"]) == ([], True, True, False)
+    assert (jobs["test"], jobs["e2e"], jobs["e2e-oldest"], jobs["overhead"]) == ([], True, True, True)
     # the release workflow calls ci.yml with CI_JOBS_RELEASE=true, for the push of its tag
     called = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push", "CI_JOBS_RELEASE": "true"}
     outputs = outputs_of(tmp_path, [], called)
-    assert (outputs["test"], outputs["images"], outputs["overhead"]) == ("[]", "true", "false")
+    assert (outputs["test"], outputs["images"], outputs["overhead"]) == ("[]", "true", "true")
     assert json.loads(outputs["cells"]) == ci_jobs.cell_shards("all"), "every cell, before make release pushes anything"
     assert json.loads(outputs["kind"]) == json.loads(outputs["oldest"]) == ci_jobs.kind_shards()
     assert json.loads(outputs["containers"]) == ["python", "nodejs-22", "nodejs-24", "nodejs-26"]

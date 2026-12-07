@@ -10,7 +10,7 @@ Each release attaches the package for `x86_64` and `aarch64` Linux with systemd 
 network. To fetch it and check it against the release:
 
 ```sh
-version=<kit version>   # the release your page pins, for example 0.4.0
+version=<kit version>   # the release your page pins, for example 0.4.1
 arch=$(uname -m)        # x86_64 or aarch64
 base=https://github.com/Impact-AI/impact-ai/releases/download/v$version
 curl -fsSLO "$base/impact-ai-host-$version-$arch.tar.gz" -O "$base/SHA256SUMS"
@@ -27,7 +27,7 @@ shell. The command impact.ai shows is:
 ```sh
 (
   set -eu
-  version=<kit version>   # the release your page pins, for example 0.4.0
+  version=<kit version>   # the release your page pins, for example 0.4.1
   os=$(uname -s | tr '[:upper:]' '[:lower:]')   # linux or darwin
   arch=$(uname -m); case "$arch" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; esac
   file=reporter-$os-$arch

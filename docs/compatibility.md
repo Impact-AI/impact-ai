@@ -36,7 +36,7 @@ The kit supports the versions of Python and Node.js that their own projects stil
 
 | Release | Chart | Images published | Python layer for AWS Lambda | Runs the relay (`forward`) |
 |---|---|---|---|---|
-| 0.4.0 | `impact-ai` 0.4.0 | `autoinstrumentation-python`, `autoinstrumentation-nodejs`, `autoinstrumentation-java`, `autoinstrumentation-dotnet` and `kubernetes-reporter` | archives for `x86_64` and `arm64` and their bills of materials, attached to the GitHub release | the chart can run it (`forward.enabled`, off by default) |
+| 0.4.1 | `impact-ai` 0.4.1 | `autoinstrumentation-python`, `autoinstrumentation-nodejs`, `autoinstrumentation-java`, `autoinstrumentation-dotnet` and `kubernetes-reporter` | archives for `x86_64` and `arm64` and their bills of materials, attached to the GitHub release | the chart can run it (`forward.enabled`, off by default) |
 | 0.3.0-rc1 | `impact-ai` 0.3.0-rc1 | `autoinstrumentation-python`, `autoinstrumentation-nodejs` and `kubernetes-reporter` | none | no |
 
 * Every image of a release is built for `linux/amd64` and `linux/arm64`, signed with cosign, and carries a signed SPDX bill
@@ -210,14 +210,17 @@ platforms are what OBI's project validates, not what the kit tests.
 
 An injected workload costs at most **+1.5 ms of CPU per model call, +40 MiB of memory and +2 s to start** compared with
 the same workload without injection. A JVM and the CLR load more than a Python or Node.js process: for Java the budget is
-**+64 MiB and +3 s** and for .NET **+64 MiB and +2 s**, with the same +1.5 ms. `make overhead` measures every runtime and
-server the images claim (Python 3.11 to 3.14 under uvicorn and gunicorn, Node.js 22, 24 and 26 under Express, Java 17, 21 and
-25 on the JDK's HTTP server through the OpenAI Java SDK, .NET 10 and 8 on ASP.NET Core through Microsoft.Extensions.AI), each
-calling OpenAI, and for a library that joined the traced set with cells of its own a workload that calls it (`google-genai`,
-on Python 3.12 under uvicorn); a Java or .NET workload gets 1000 warm-up calls, its JIT compiler needs them:
-three paired rounds each, the median of the differences held to the budget, a failing workload measured once more.
-`make ci` runs a canary of two workloads, and every release measures all of them before it pushes anything and
-publishes the numbers in the chart (`OVERHEAD.md` and the `impact.ai/overhead` annotation of `Chart.yaml`).
+**+3 ms of CPU per model call, +160 MiB and +5 s**, and for .NET **+64 MiB and +2 s** with the same +1.5 ms. CrewAI's
+workload has **+3 ms of CPU per model call**, as its agent and tool steps cost more than Python's other libraries. `make overhead`
+measures every runtime and server the images claim (Python 3.11 to 3.14 under uvicorn and gunicorn, Node.js 22, 24 and 26
+under Express, Java 17, 21 and 25 on the JDK's HTTP server through the OpenAI Java SDK, .NET 10 and 8 on ASP.NET Core
+through Microsoft.Extensions.AI), each calling OpenAI, and for each library that joined the traced set with cells of its
+own a workload that calls it (`google-genai`, `agno`, `crewai`, `google-adk`, `mcp` and `semantic-kernel`, on Python 3.12
+under uvicorn); a Java or .NET workload gets 1000 warm-up calls, its JIT compiler needs them: three paired rounds each, the
+median of the differences held to the budget, a failing workload measured once more. `make ci` runs a canary of two
+workloads; every release measures all of them before it pushes anything, in a job of its own for each part (Python's
+servers, the libraries, Node.js, Java and .NET), and publishes the numbers in the chart (`OVERHEAD.md`, and each runtime's
+worst in the `impact.ai/overhead` annotation of `Chart.yaml`).
 
 A Node.js workload's memory is read after both sides have collected all their garbage, because before a collection the
 reading says how far V8's heap has grown and not what the instrumentation holds: V8's young generation grows by

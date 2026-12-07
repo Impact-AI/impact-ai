@@ -169,10 +169,8 @@ def stamped(directory, tmp_path):
 def test_the_stamp_puts_the_worst_numbers_in_a_chart_annotation_and_the_report_beside_the_chart(stamped):
     chart = yaml.safe_load((stamped / "Chart.yaml").read_text())
     assert json.loads(chart["annotations"]["impact.ai/overhead"]) == {
-        "cpuMsPerCall": 0.9,
-        "memoryMiB": 22.0,
-        "startSeconds": 0.62,
-        "workloads": 4,
+        "python": {"cpuMsPerCall": 0.9, "memoryMiB": 22.0, "startSeconds": 0.55, "workloads": 3},
+        "node": {"cpuMsPerCall": 0.41, "memoryMiB": 17.2, "startSeconds": 0.62, "workloads": 1},
     }
     assert chart["annotations"]["artifacthub.io/license"] == "Apache-2.0"  # what was there stays
     assert chart["dependencies"]  # and so does the rest of the file
@@ -209,6 +207,7 @@ def test_a_chart_without_annotations_has_nowhere_to_put_it(tmp_path):
         "schema": "impact.overhead.v1",
         "ok": True,
         "worst": {"cpuMsPerCall": 1, "memoryMiB": 1, "startSeconds": 1},
+        "byRuntime": {"python": {"cpuMsPerCall": 1, "memoryMiB": 1, "startSeconds": 1, "workloads": 1}},
         "combos": [],
     }
     with pytest.raises(SystemExit, match="no annotations"):
@@ -256,7 +255,10 @@ def test_a_nodejs_digest_needs_the_block_the_chart_has_for_it(tmp_path):
 
 def test_a_jvm_and_a_dotnet_workload_are_judged_and_reported_by_the_budget_of_their_runtime(directory):
     for rec, budget in (
-        (record("java", "21", "httpserver", 0.8, 55.0, 2.8), {"memory_mib": 64.0, "start_s": 3.0}),
+        (
+            record("java", "21", "httpserver", 0.8, 55.0, 2.8),
+            {"cpu_ms_per_call": 3.0, "memory_mib": 160.0, "start_s": 5.0},
+        ),
         (record("dotnet", "10.0", "aspnetcore", 0.5, 31.0, 0.9), {"memory_mib": 64.0, "start_s": 2.0}),
     ):
         rec["budget"] = {"cpu_ms_per_call": 1.5, **budget}
@@ -266,17 +268,38 @@ def test_a_jvm_and_a_dotnet_workload_are_judged_and_reported_by_the_budget_of_th
     assert summary["budget"] == {"cpuMsPerCall": 1.5, "memoryMiB": 40.0, "startSeconds": 2.0}
     assert summary["budgets"] == {
         "dotnet": {"cpuMsPerCall": 1.5, "memoryMiB": 64.0, "startSeconds": 2.0},
-        "java": {"cpuMsPerCall": 1.5, "memoryMiB": 64.0, "startSeconds": 3.0},
+        "java": {"cpuMsPerCall": 3.0, "memoryMiB": 160.0, "startSeconds": 5.0},
     }
     text = overhead_report.render(summary)
     assert "| Java 21, the JDK's HTTP server, calling the OpenAI Java SDK | +0.80 ms | +55.0 MiB | +2.80 s |" in text
     assert "| .NET 10.0, ASP.NET Core, calling Microsoft.Extensions.AI |" in text
-    assert "| Budget, Java | +1.50 ms | +64.0 MiB | +3.00 s |" in text
+    assert "| Budget, Java | +3.00 ms | +160.0 MiB | +5.00 s |" in text
     assert "| Budget, .NET | +1.50 ms | +64.0 MiB | +2.00 s |" in text
-    assert "for Java it is +64 MiB and +3 s" in text and "for .NET it is +64 MiB and +2 s" in text
+    assert "for Java it is +3 ms of CPU per model call, +160 MiB and +5 s" in text
+    assert "for .NET it is +64 MiB and +2 s" in text
+    assert "| Worst, Java | +0.80 ms | +55.0 MiB | +2.80 s |" in text and "Worst of these" not in text
     # a release without them says nothing of them
     only_python = overhead_report.summarize(
         [r for r in overhead_report.load(directory) if r["runtime"] in ("python", "node")], "0.4.0"
     )
     assert only_python["budgets"] == {}
     assert "Budget, " not in overhead_report.render(only_python)
+
+
+def test_a_library_with_a_budget_of_its_own_is_reported_by_it_and_leaves_its_runtime_s_budget_alone(directory):
+    rec = record("python", "3.12", "uvicorn", 2.4, 18.0, 0.5)
+    rec["id"] = "python3.12-uvicorn-crewai"
+    rec["library"] = "crewai"
+    rec["budget"] = {"cpu_ms_per_call": 3.0, "memory_mib": 40.0, "start_s": 2.0}
+    (directory / "combos" / f"{rec['id']}.json").write_text(json.dumps(rec))
+    for path in (directory / "combos").glob("python*.json"):
+        other = json.loads(path.read_text())
+        if other["id"] != rec["id"]:
+            other["budget"] = {"cpu_ms_per_call": 1.5, "memory_mib": 40.0, "start_s": 2.0}
+            path.write_text(json.dumps(other))
+    summary = overhead_report.summarize(overhead_report.load(directory), "0.4.1")
+    assert summary["budgets"] == {}, "Python's budget is unchanged"
+    assert summary["libraryBudgets"] == {"crewai": {"cpuMsPerCall": 3.0, "memoryMiB": 40.0, "startSeconds": 2.0}}
+    text = overhead_report.render(summary)
+    assert "| Budget, CrewAI | +3.00 ms | +40.0 MiB | +2.00 s |" in text
+    assert "for CrewAI it is +3 ms of CPU per model call, as its agent and tool steps cost more" in text

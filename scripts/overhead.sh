@@ -35,9 +35,15 @@ case "$mode" in
   *) echo "unknown mode: $mode (canary, covering or full)" >&2; exit 2 ;;
 esac
 export OVERHEAD_DIR="$out"
+# OVERHEAD_PART (combos.PARTS) measures one part and builds only its images, a job of its own in CI and at a release.
+part="${OVERHEAD_PART:-}"
+case "$part" in
+  "" | python | libraries | node | java | dotnet) ;;
+  *) echo "unknown OVERHEAD_PART: $part (python, libraries, node, java or dotnet)" >&2; exit 2 ;;
+esac
 
 if [ "${OVERHEAD_BUILD:-1}" != 0 ]; then
-  scripts/build-images.sh overhead
+  scripts/build-images.sh "overhead${part:+-$part}"
 fi
 
 status=0

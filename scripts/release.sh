@@ -27,8 +27,10 @@
 #      of CHANGELOG.md, which the GitHub release and the chart's Artifact Hub annotations are made from
 #   2. each image, built for each platform: nothing internal in its files, no fixable CRITICAL or HIGH vulnerability
 #      (scan_archive in scripts/lib.sh; accepted findings are named in .trivyignore)
-#   3. the overhead of every runtime and server the images claim, injected and not, within the overhead budget (+1.5 ms of CPU
-#      per model call, +40 MiB, +2 s to start; scripts/overhead.sh full)
+#   3. the overhead of every runtime and server the images claim, injected and not, within its runtime's overhead budget
+#      (+1.5 ms of CPU per model call, +40 MiB, +2 s to start for Python and Node.js; python/tests/overhead/gate.py). The
+#      release workflow measures it in a job of its own for each part (ci.yml's overhead job) and hands their records
+#      over in OVERHEAD_RECORDS; without them, as in a rehearsal, it is measured here (scripts/overhead.sh full)
 #   4. every cell of the Python qualification says what python/qualification.json says it did: the image traces a
 #      library only where a cell proves it, so a cell that changed stops the release. The release workflow's gate runs
 #      them on the tagged commit, before this job starts (ci.yml with release: true, in jobs of whole fixture images);
@@ -192,9 +194,17 @@ for name in "${images[@]}"; do
 done
 
 # The images the overhead is measured on are built from the same Dockerfiles at the same version; nothing is pushed if a
-# workload is over its budget (the report stays in $out/overhead).
-echo "== measure the overhead of the injected workloads"
-VERSION="$number" scripts/overhead.sh full "$out/overhead"
+# workload is over its budget or has no record (the report stays in $out/overhead).
+if [ -n "${OVERHEAD_RECORDS:-}" ]; then
+  echo "== the overhead of the injected workloads, from the records of the release's overhead jobs"
+  rm -rf "$out/overhead"
+  mkdir -p "$out/overhead/combos"
+  cp "$OVERHEAD_RECORDS"/*.json "$out/overhead/combos/"
+  python3 scripts/overhead_report.py "$out/overhead" --version "$number" --expect-all
+else
+  echo "== measure the overhead of the injected workloads"
+  VERSION="$number" scripts/overhead.sh full "$out/overhead"
+fi
 
 echo "== build the Python layer for AWS Lambda ($number)"
 python3 lambda/build_layer.py --out "$out/lambda" --version "$number"

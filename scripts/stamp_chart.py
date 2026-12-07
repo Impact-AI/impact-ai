@@ -21,9 +21,9 @@ version's changes (artifacthub.io/changes, from its section of the changelog), t
 (artifacthub.io/images, which Artifact Hub scans), and artifacthub.io/prerelease for a pre-release.
 
 --overhead takes the results of the release's overhead measurements (scripts/overhead_report.py) and puts them into the
-copy of the chart: OVERHEAD.md beside Chart.yaml, and the worst numbers as the annotation impact.ai/overhead of
-Chart.yaml, so that every release publishes what it costs. The numbers are measured by the release itself and
-are never committed.
+copy of the chart: OVERHEAD.md beside Chart.yaml, and each runtime's worst numbers as the annotation
+impact.ai/overhead of Chart.yaml, so that every release publishes what it costs. The numbers are measured by the
+release itself and are never committed.
 """
 
 from __future__ import annotations
@@ -173,13 +173,16 @@ def stamp_overhead(chart: Path, results: dict, report: str) -> None:
     text = chart_yaml.read_text()
     if "impact.ai/overhead:" in text:
         raise SystemExit("Chart.yaml already carries an impact.ai/overhead annotation")
-    worst = results["worst"]
+    # The worst of each runtime's workloads, by runtime: one number across runtimes would say what none of them costs.
     value = json.dumps(
         {
-            "cpuMsPerCall": round(worst["cpuMsPerCall"], 2),
-            "memoryMiB": round(worst["memoryMiB"], 1),
-            "startSeconds": round(worst["startSeconds"], 2),
-            "workloads": len(results["combos"]),
+            runtime: {
+                "cpuMsPerCall": round(own["cpuMsPerCall"], 2),
+                "memoryMiB": round(own["memoryMiB"], 1),
+                "startSeconds": round(own["startSeconds"], 2),
+                "workloads": own["workloads"],
+            }
+            for runtime, own in results["byRuntime"].items()
         },
         separators=(",", ":"),
     )

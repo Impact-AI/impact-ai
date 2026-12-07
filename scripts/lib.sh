@@ -29,8 +29,10 @@ fi
 #   e2e      what the end-to-end suite runs on the cluster and in the Node.js matrix: the same without the fixtures it does
 #            not use
 #   kind     what the kind cluster runs, and nothing else: the archives `scripts/e2e.sh images` leaves for the shards
-#   overhead what the overhead measurements need: python, nodejs, the mock, the workloads of every Python and Node, and
-#            those of the libraries with a workload of their own (python/tests/overhead/combos.py)
+#   overhead what the overhead measurements need: the mock and the images of every part of combos.PARTS
+#            (python/tests/overhead/combos.py); overhead-<part> only that part's: overhead-python (the python image
+#            and the workloads of every Python), overhead-libraries (the python image and the workloads of the
+#            libraries with cells of their own), overhead-node, overhead-java and overhead-dotnet
 #   tracers  fixtures that carry a tracer of their own (Datadog, Traceloop)
 #   agents   the agent framework fixtures, the largest: for AGENTS_PYTHONS (default "3.12 3.13 3.14") and a LangGraph one
 #   cells    what the cells of the Python qualification run in, for the libraries in CELL_LIBRARIES (default all of them):
@@ -157,28 +159,50 @@ build_images() {
         # LangGraph without the langchain package.
         add_job fixture-app-langgraph $apps testing/apps "--build-arg PYTHON=3.12 --build-arg REQUIREMENTS=requirements-langgraph.txt" "$IMAGE_PREFIX/fixture-app-langgraph:3.12"
         ;;
-      overhead)
-        add_job python python/Dockerfile python "--build-arg VERSION=$VERSION --build-context root=." "$IMAGE_PREFIX/python:$TAG"
-        add_job nodejs nodejs/Dockerfile nodejs "--build-arg VERSION=$VERSION --build-context root=." "$IMAGE_PREFIX/nodejs:$TAG"
+      overhead | overhead-python | overhead-libraries | overhead-node | overhead-java | overhead-dotnet)
+        # The images the overhead is measured in (python/tests/overhead/combos.py): all of them, or one part's
+        # (combos.PARTS, a job of its own in CI and at a release). Every part calls its model through the mock.
+        local part parts
+        if [ "$group" = overhead ]; then parts="python libraries node java dotnet"; else parts="${group#overhead-}"; fi
         add_job mock testing/mock/Dockerfile testing/mock "" "$IMAGE_PREFIX/mock:$TAG"
-        for py in 3.11 3.12 3.13 3.14; do
-          add_job "fixture-app-$py" $apps testing/apps "--build-arg PYTHON=$py" "$IMAGE_PREFIX/fixture-app:$py"
-        done
-        # The workload of each library that joined with cells of its own (python/tests/overhead/combos.py).
-        add_job fixture-app-google-genai-3.12 $apps testing/apps "--build-arg PYTHON=3.12 --build-arg REQUIREMENTS=requirements-google-genai.txt" "$IMAGE_PREFIX/fixture-app-google-genai:3.12"
-        for node in 22 24 26; do
-          add_job "fixture-node-$node" $node_apps testing/apps/nodejs "--build-arg NODE=$node" "$IMAGE_PREFIX/fixture-node:$node"
-        done
-        # The JVM and .NET workloads (combos.py): the kit's images, and the AI fixtures they call a model with.
-        add_job java java/Dockerfile java "--build-arg VERSION=$VERSION --build-context root=." "$IMAGE_PREFIX/java:$TAG"
-        for java in 17 21 25; do
-          add_job "fixture-java-genai-$java-openai4" testing/apps/java/genai/Dockerfile testing/apps/java/genai \
-            "--build-arg JAVA=$java --build-arg OPENAI=4" "$IMAGE_PREFIX/fixture-java-genai:$java-openai4"
-        done
-        add_job dotnet dotnet/Dockerfile dotnet "--build-arg VERSION=$VERSION --build-context root=. --build-arg PROVED=10.0+8.0" "$IMAGE_PREFIX/dotnet:$TAG"
-        for dotnet in 10.0 8.0; do
-          add_job "fixture-dotnet-$dotnet-glibc" testing/apps/dotnet/Dockerfile testing/apps/dotnet \
-            "--build-arg DOTNET=$dotnet --build-arg LIBC=glibc" "$IMAGE_PREFIX/fixture-dotnet:$dotnet-glibc"
+        for part in $parts; do
+          case "$part" in
+            python)
+              add_job python python/Dockerfile python "--build-arg VERSION=$VERSION --build-context root=." "$IMAGE_PREFIX/python:$TAG"
+              for py in 3.11 3.12 3.13 3.14; do
+                add_job "fixture-app-$py" $apps testing/apps "--build-arg PYTHON=$py" "$IMAGE_PREFIX/fixture-app:$py"
+              done
+              ;;
+            libraries)
+              # The workload of each library that joined with cells of its own (combos.py OWN_FIXTURES), in the
+              # fixture image of its cells.
+              add_job python python/Dockerfile python "--build-arg VERSION=$VERSION --build-context root=." "$IMAGE_PREFIX/python:$TAG"
+              for kind in google-genai agno crewai google-adk mcp semantic-kernel; do
+                add_job "fixture-app-$kind-3.12" $apps testing/apps "--build-arg PYTHON=3.12 --build-arg REQUIREMENTS=requirements-$kind.txt" "$(cell_image "$kind" 3.12)"
+              done
+              ;;
+            node)
+              add_job nodejs nodejs/Dockerfile nodejs "--build-arg VERSION=$VERSION --build-context root=." "$IMAGE_PREFIX/nodejs:$TAG"
+              for node in 22 24 26; do
+                add_job "fixture-node-$node" $node_apps testing/apps/nodejs "--build-arg NODE=$node" "$IMAGE_PREFIX/fixture-node:$node"
+              done
+              ;;
+            java)
+              # The kit's image and the AI fixture it calls a model with, on each Java.
+              add_job java java/Dockerfile java "--build-arg VERSION=$VERSION --build-context root=." "$IMAGE_PREFIX/java:$TAG"
+              for java in 17 21 25; do
+                add_job "fixture-java-genai-$java-openai4" testing/apps/java/genai/Dockerfile testing/apps/java/genai \
+                  "--build-arg JAVA=$java --build-arg OPENAI=4" "$IMAGE_PREFIX/fixture-java-genai:$java-openai4"
+              done
+              ;;
+            dotnet)
+              add_job dotnet dotnet/Dockerfile dotnet "--build-arg VERSION=$VERSION --build-context root=. --build-arg PROVED=10.0+8.0" "$IMAGE_PREFIX/dotnet:$TAG"
+              for dotnet in 10.0 8.0; do
+                add_job "fixture-dotnet-$dotnet-glibc" testing/apps/dotnet/Dockerfile testing/apps/dotnet \
+                  "--build-arg DOTNET=$dotnet --build-arg LIBC=glibc" "$IMAGE_PREFIX/fixture-dotnet:$dotnet-glibc"
+              done
+              ;;
+          esac
         done
         ;;
       cells | cell-fixtures)
@@ -238,6 +262,12 @@ build_images() {
       *) echo "unknown image group: $group" >&2; return 2 ;;
     esac
   done
+  # BUILD_IMAGES_LIST=1 names the images the groups would build, one per line, and builds nothing
+  # (python/tests/overhead/test_combos.py holds the overhead group to the images its workloads need).
+  if [ "${BUILD_IMAGES_LIST:-0}" = 1 ]; then
+    for job in "${jobs[@]}"; do echo "${job##*|}"; done
+    return 0
+  fi
   local -a pids=() names=()
   for job in "${jobs[@]}"; do
     IFS='|' read -r name dockerfile context args image <<<"$job"
