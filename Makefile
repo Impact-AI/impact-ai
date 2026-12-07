@@ -199,8 +199,8 @@ overhead-canary: ## two workloads (Python 3.12 under uvicorn, Node 22), one roun
 overhead-covering: ## seven workloads, two rounds each: every Python, every Node and both servers (instead of the canary, if `overhead` is not a job of its own)
 	OVERHEAD_BUILD=0 scripts/overhead.sh covering
 
-overhead: free-runner-disk ## the overhead of every runtime and server, and of each library with a workload of its own, three rounds each, against the overhead budget: build/overhead/OVERHEAD.md
-	scripts/overhead.sh full
+overhead: free-runner-disk ## the overhead of every runtime and server, and of each library with a workload of its own, three rounds each, against the overhead budget: build/overhead/OVERHEAD.md; PART=python|libraries|node|java|dotnet for one part
+	OVERHEAD_PART=$(PART) scripts/overhead.sh full
 
 test-agents: ## the agent frameworks (OpenAI Agents SDK, LangChain, LangGraph) in injected containers; AGENTS_PYTHONS="3.11 3.12 3.13 3.14" for all four
 	scripts/build-images.sh agents

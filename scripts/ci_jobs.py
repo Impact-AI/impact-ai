@@ -19,8 +19,9 @@ What runs, each job under ten minutes:
                 images (CELL_FIXTURES). The daily run on main, a release before anything is published (the release
                 workflow calls ci.yml with CI_JOBS_RELEASE=true), and a pull request labelled run-full-ci
     e2e-oldest  the kind shards on Kubernetes 1.27: the same
-    overhead    `make overhead`: the daily run on main, and a pull request labelled benchmark (a release measures its
-                own overhead, every runtime, before it pushes anything)
+    overhead    `make overhead PART=...`, a job for each part (python/tests/overhead/combos.py PARTS): the daily run on
+                main, a pull request labelled benchmark, and the gate of a release, whose publish job stamps the
+                records
 
 The daily run takes what changed on main since an eligible successful daily run: nothing when main did not change,
 or changed only in files the end-to-end job cannot see (NOT_E2E), and nothing in the release repository, where each
@@ -201,12 +202,13 @@ def select(
             "test": [],
             "e2e": True,
             "e2e-oldest": True,
-            "overhead": False,
+            "overhead": True,
             "why": {
                 "test": "the push of the release commit runs them",
                 "e2e": gate,
                 "e2e-oldest": gate,
-                "overhead": "`make release` measures every runtime before it pushes anything",
+                "overhead": "the gate of a release: every runtime's overhead in a job of its own for each part, whose "
+                "records the publish job stamps into the chart",
             },
         }
     if event == "schedule":

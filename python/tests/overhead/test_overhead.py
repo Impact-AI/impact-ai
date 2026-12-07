@@ -5,8 +5,8 @@ of CPU per model call, +40 MiB of memory and +2 s to start than the same workloa
 containers: `make overhead` for all of them (combos.py) (and `make release`, which publishes the numbers), `make ci`
 for a canary of two, one round each.
 
-OVERHEAD_COMBOS (comma-separated ids) and OVERHEAD_ROUNDS pick what runs; OVERHEAD_DIR is where each combination's
-record goes (scripts/overhead_report.py makes the report of them).
+OVERHEAD_COMBOS (comma-separated ids), OVERHEAD_PART (one of combos.PARTS) and OVERHEAD_ROUNDS pick what runs;
+OVERHEAD_DIR is where each combination's record goes (scripts/overhead_report.py makes the report of them).
 """
 
 from __future__ import annotations
@@ -19,12 +19,15 @@ import pytest
 
 import gate
 import harness
-from combos import all_combos
+from combos import PARTS, all_combos, part_of
 
 ROUNDS = int(os.environ.get("OVERHEAD_ROUNDS", "3"))
 SELECTED = [name for name in os.environ.get("OVERHEAD_COMBOS", "").split(",") if name]
 DIRECTORY = Path(os.environ.get("OVERHEAD_DIR", "build/overhead"))
-COMBOS = [c for c in all_combos() if not SELECTED or c.id in SELECTED]
+PART = os.environ.get("OVERHEAD_PART", "")
+if PART and PART not in PARTS:
+    raise ValueError(f"OVERHEAD_PART={PART}: not one of {', '.join(PARTS)}")
+COMBOS = [c for c in all_combos() if (not SELECTED or c.id in SELECTED) and (not PART or part_of(c) == PART)]
 
 
 @pytest.mark.overhead
@@ -36,7 +39,7 @@ def test_the_injected_workload_is_within_the_budget(combo):
     attempts, records, rounds_of, machine = [], [], [], {}
     while True:
         rounds, machine = harness.measure(combo, ROUNDS)
-        verdict = gate.judge(rounds, combo.runtime)
+        verdict = gate.judge(rounds, combo.runtime, combo.library)
         attempts.append(verdict)
         rounds_of.append(rounds)
         records.append(gate.as_record(rounds, verdict))

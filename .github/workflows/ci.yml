@@ -16,9 +16,11 @@
 #               narrow role there (the suite fails when the Operator's log holds a "forbidden"). Wherever e2e runs.
 #   e2e-newest  the same shards on Kubernetes 1.37, the newest version kind v0.33 builds a node image for, so that the
 #               range the chart installs on is tested at both ends. Wherever e2e runs.
-#   overhead    the overhead of all eleven runtimes and servers against the budget (`make overhead`, about 15 minutes),
-#               on a runner of its own so that nothing else disturbs the numbers; the report goes to the job summary.
-#               The daily run on main, and a pull request labelled benchmark (a release measures its own).
+#   overhead    the overhead of every workload against its runtime's budget, in a job for each part (`make overhead
+#               PART=...`: Python's servers, the libraries with a workload of their own, Node.js, Java and .NET), each on
+#               a runner of its own so that nothing else disturbs the numbers; the report goes to the job summary and the
+#               records are kept. The daily run on main, a pull request labelled benchmark, and a release, whose publish
+#               job stamps the records of its own run into the chart.
 #
 # The daily run takes what changed since a successful daily run with this planner/workflow and an ancestor source;
 # missing history or a changed contract runs every suite and Python cell. Failed/missed runs cannot advance the baseline.
@@ -257,17 +259,37 @@ jobs:
           E2E_TESTS: ${{ matrix.tests }}
 
   overhead:
+    name: overhead (${{ matrix.part }})
     needs: changes
     if: ${{ needs.changes.outputs.overhead == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [python, libraries, node, java, dotnet]  # python/tests/overhead/combos.py PARTS
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-      - name: Overhead of the injected workloads (+1.5 ms per model call, +40 MiB, +2 s)
-        run: make overhead
+      - name: Overhead of one part's workloads, against the budget of their runtime
+        # at a release, the images are built at the release's version, as the ones it publishes
+        run: |
+          if [ "$RELEASE" = true ]; then export VERSION="${REF_NAME#v}"; fi
+          make overhead PART="$PART"
+        env:
+          PART: ${{ matrix.part }}
+          RELEASE: ${{ inputs.release }}
+          REF_NAME: ${{ github.ref_name }}
       - name: The report
         if: always()
         run: cat build/overhead/OVERHEAD.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: The records of this part, which a release's publish job stamps into the chart
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: overhead-${{ matrix.part }}
+          path: build/overhead/combos/*.json
+          if-no-files-found: warn
+          retention-days: 7

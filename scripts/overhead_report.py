@@ -14,10 +14,12 @@ that every release publishes what it costs. Standard library only.
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = "impact.overhead.v1"
 BUDGET = {"cpuMsPerCall": 1.5, "memoryMiB": 40.0, "startSeconds": 2.0}
 # The metrics of the overhead definition, by the name of the number the report keeps.
@@ -28,6 +30,7 @@ MEASURES = {
 }
 FIELDS = {"cpu_ms_per_call": "cpuMsPerCall", "memory_mib": "memoryMiB", "start_s": "startSeconds"}
 NAMES = {"python": "Python", "node": "Node.js", "java": "Java", "dotnet": ".NET"}
+LIBRARIES = {"crewai": "CrewAI"}
 SERVERS = {"express": "Express", "httpserver": "the JDK's HTTP server", "aspnetcore": "ASP.NET Core"}
 
 
@@ -35,6 +38,14 @@ def label(record: dict) -> str:
     server = SERVERS.get(record["server"], record["server"])
     calls = f", calling {record['library']}" if record.get("library") else ""
     return f"{NAMES[record['runtime']]} {record['version']}, {server}{calls}"
+
+
+def expected_ids() -> set[str]:
+    """The id of every combination the overhead is measured for (python/tests/overhead/combos.py)."""
+    sys.path.insert(0, str(ROOT / "python" / "tests" / "overhead"))
+    from combos import all_combos  # noqa: PLC0415 - the test tree's own list, standard library only
+
+    return {combo.id for combo in all_combos()}
 
 
 def load(directory: Path) -> list[dict]:
@@ -67,18 +78,37 @@ def summarize(records: list[dict], version: str) -> dict:
             }
         )
     worst = {key: max(c[key] for c in combos) for key in BUDGET}
+    # The worst of each runtime's workloads: a JVM loads more than a Python process, so one number across runtimes would
+    # say what neither costs.
+    by_runtime: dict[str, dict] = {}
+    for runtime in [r for r in NAMES if any(record["runtime"] == r for record in records)]:
+        own = [c for c, record in zip(combos, records, strict=True) if record["runtime"] == runtime]
+        by_runtime[runtime] = {key: max(c[key] for c in own) for key in BUDGET} | {"workloads": len(own)}
     # The JVM and .NET have budgets of their own for memory and start time (python/tests/overhead/gate.py): by runtime,
     # where it differs.
+    # A runtime's budget is the one most of its workloads have; a workload with another is its library's own
+    # (python/tests/overhead/gate.py LIBRARY_GATES).
     budgets: dict[str, dict[str, float]] = {}
-    for record in records:
-        if record.get("budget"):
-            budgets[record["runtime"]] = {FIELDS[metric]: value for metric, value in record["budget"].items()}
+    library_budgets: dict[str, dict[str, float]] = {}
+    for runtime in NAMES:
+        own = [record for record in records if record["runtime"] == runtime and record.get("budget")]
+        if not own:
+            continue
+        shapes = collections.Counter(json.dumps(record["budget"], sort_keys=True) for record in own)
+        common = json.loads(shapes.most_common(1)[0][0])
+        budgets[runtime] = {FIELDS[metric]: value for metric, value in common.items()}
+        for record in own:
+            if record["budget"] != common:
+                library_budgets[record.get("library") or record["id"]] = {
+                    FIELDS[metric]: value for metric, value in record["budget"].items()
+                }
     first = records[0]
     return {
         "schema": SCHEMA,
         "version": version,
         "budget": BUDGET,
         "budgets": {runtime: budget for runtime, budget in budgets.items() if budget != BUDGET},
+        "libraryBudgets": library_budgets,
         "method": {
             "rounds": first["rounds"],
             "calls": first["calls"],
@@ -89,6 +119,7 @@ def summarize(records: list[dict], version: str) -> dict:
             "unpinnedRuntimes": sorted({r["runtime"] for r in records if not r["machine"]["pinned"]}),
         },
         "worst": worst,
+        "byRuntime": by_runtime,
         "measures": {name: worst[key] for name, key in MEASURES.items()},
         "combos": combos,
         "ok": all(c["ok"] for c in combos),
@@ -96,7 +127,7 @@ def summarize(records: list[dict], version: str) -> dict:
 
 
 def render(summary: dict) -> str:
-    budget, worst, method = summary["budget"], summary["worst"], summary["method"]
+    budget, method = summary["budget"], summary["method"]
 
     def row(name: str, cpu: float, memory: float, start: float, init: str = "", note: str = "") -> str:
         return f"| {name} | {cpu:+.2f} ms | {memory:+.1f} MiB | {start:+.2f} s | {init} | {note} |"
@@ -112,10 +143,14 @@ def render(summary: dict) -> str:
         )
         for c in summary["combos"]
     ]
-    rows.append(row("Worst of these", worst["cpuMsPerCall"], worst["memoryMiB"], worst["startSeconds"]))
+    for runtime, own in summary["byRuntime"].items():
+        rows.append(row(f"Worst, {NAMES[runtime]}", own["cpuMsPerCall"], own["memoryMiB"], own["startSeconds"]))
     rows.append(row("Budget", budget["cpuMsPerCall"], budget["memoryMiB"], budget["startSeconds"]))
     for runtime, own in summary.get("budgets", {}).items():
         rows.append(row(f"Budget, {NAMES[runtime]}", own["cpuMsPerCall"], own["memoryMiB"], own["startSeconds"]))
+    for library, own in summary.get("libraryBudgets", {}).items():
+        name = LIBRARIES.get(library, library)
+        rows.append(row(f"Budget, {name}", own["cpuMsPerCall"], own["memoryMiB"], own["startSeconds"]))
     pinned, free = (" and ".join(NAMES[r] for r in method[key]) for key in ("pinnedRuntimes", "unpinnedRuntimes"))
     if not free:
         pinned = ", each pinned to a core of its own"
@@ -143,8 +178,19 @@ def render(summary: dict) -> str:
         f"+{budget['cpuMsPerCall']:g} ms of CPU per model call, +{budget['memoryMiB']:g} MiB of memory and "
         f"+{budget['startSeconds']:g} s to start"
         + "".join(
-            f"; for {NAMES[runtime]} it is +{own['memoryMiB']:g} MiB and +{own['startSeconds']:g} s, as it loads more"
+            f"; for {NAMES[runtime]} it is "
+            + (
+                f"+{own['cpuMsPerCall']:g} ms of CPU per model call, "
+                if own["cpuMsPerCall"] != budget["cpuMsPerCall"]
+                else ""
+            )
+            + f"+{own['memoryMiB']:g} MiB and +{own['startSeconds']:g} s, as it loads more"
             for runtime, own in summary.get("budgets", {}).items()
+        )
+        + "".join(
+            f"; for {LIBRARIES.get(library, library)} it is +{own['cpuMsPerCall']:g} ms of CPU per model call, as its "
+            "agent and tool steps cost more"
+            for library, own in summary.get("libraryBudgets", {}).items()
         )
         + ".\n\n"
         "| Workload | CPU per model call | Memory | Start | Init copy | |\n|---|---|---|---|---|---|\n"
@@ -160,8 +206,9 @@ def render(summary: dict) -> str:
             else ""
         )
         + f", {method['calls']} calls are made to each, and "
-        "the container's cgroup is read before and after: CPU is the difference of its CPU time per call (the injected "
-        "side's export of its spans included), memory is its working set at the end (the Kubernetes definition: the "
+        "the container's cgroup is read before and after: CPU is the difference of its CPU time per model call (the "
+        "injected side's export of its spans included; a call of an agent workload makes two model calls, a round of "
+        "its loop, counted by the mock), memory is its working set at the end (the Kubernetes definition: the "
         "cgroup's memory less its inactive file cache). Start is the time from starting the container to its first "
         "answer on the health probe. The init container's copy of the payload before it is listed apart: it is not in "
         f"the budget, and pulling an image is not part of it.{node}\n\n"
@@ -175,8 +222,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--version", default="0.0.0-dev")
+    parser.add_argument(
+        "--expect-all",
+        action="store_true",
+        help="fail unless every combination of python/tests/overhead/combos.py has a record: a release's is whole",
+    )
     args = parser.parse_args(argv)
-    summary = summarize(load(args.directory), args.version)
+    records = load(args.directory)
+    if args.expect_all:
+        missing = sorted(expected_ids() - {record["id"] for record in records})
+        if missing:
+            print(f"no overhead record of {', '.join(missing)}: the report would leave them out", file=sys.stderr)
+            return 1
+    summary = summarize(records, args.version)
     (args.directory / "results.json").write_text(json.dumps(summary, indent=2) + "\n")
     (args.directory / "OVERHEAD.md").write_text(render(summary))
     worst = summary["worst"]

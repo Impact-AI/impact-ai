@@ -186,3 +186,20 @@ def test_the_release_gate_runs_only_in_the_repository_releases_are_made_in():
         )
     # only where make release runs at all (scripts/names.sh)
     assert gate == f"github.repository == '{ci_jobs.release_repository()}'"
+
+
+def test_the_overhead_job_measures_every_part_of_the_workloads_and_a_release_hands_their_records_on():
+    sys.path.insert(0, str(ROOT / "python" / "tests" / "overhead"))
+    from combos import PARTS  # noqa: PLC0415 - the test tree's own list of parts
+
+    overhead = CI["jobs"]["overhead"]
+    assert overhead["strategy"]["matrix"]["part"] == list(PARTS), "a part ci.yml leaves out is never measured"
+    upload = next(step for step in overhead["steps"] if "upload-artifact" in step.get("uses", ""))
+    assert upload["with"]["name"] == "overhead-${{ matrix.part }}"
+    publish = RELEASE["jobs"]["publish"]["steps"]
+    download = next(step for step in publish if "download-artifact" in step.get("uses", ""))
+    assert download["with"]["pattern"] == "overhead-*" and "run-id" not in download["with"], (
+        "its own run's records only"
+    )
+    release = next(step for step in publish if step.get("run") == "make release")
+    assert release["env"]["OVERHEAD_RECORDS"] == download["with"]["path"]

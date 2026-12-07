@@ -38,20 +38,20 @@ def test_the_budget_is_the_definitions():
     assert GATES == {"cpu_ms_per_call": (1.5, "ms"), "memory_mib": (40.0, "MiB"), "start_s": (2.0, "s")}
 
 
-def test_the_jvm_and_dotnet_have_a_budget_of_their_own_for_memory_and_start_and_the_cpu_budget_of_every_runtime():
+def test_the_jvm_and_dotnet_have_the_budgets_decided_after_their_first_measurement():
     assert gates_for("python") == gates_for("node") == GATES
-    assert gates_for("java") == {**GATES, "memory_mib": (64.0, "MiB"), "start_s": (3.0, "s")}
+    assert gates_for("java") == {"cpu_ms_per_call": (3.0, "ms"), "memory_mib": (160.0, "MiB"), "start_s": (5.0, "s")}
     assert gates_for("dotnet") == {**GATES, "memory_mib": (64.0, "MiB"), "start_s": (2.0, "s")}
     assert set(RUNTIME_GATES) == {"java", "dotnet"}
-    assert all(gates_for(runtime)["cpu_ms_per_call"] == (1.5, "ms") for runtime in ("python", "node", *RUNTIME_GATES))
 
 
 @pytest.mark.parametrize(
     ("runtime", "extra_memory", "extra_start", "ok"),
     [
         ("python", 50.0, 1.0, False),  # over Python's +40 MiB
-        ("java", 50.0, 2.5, True),  # within the JVM's +64 MiB and +3 s
-        ("java", 50.0, 3.01, False),
+        ("java", 160.0, 5.0, True),  # within the JVM's +160 MiB and +5 s
+        ("java", 160.01, 1.0, False),
+        ("java", 50.0, 5.01, False),
         ("dotnet", 64.0, 2.0, True),
         ("dotnet", 64.01, 1.0, False),
         ("dotnet", 50.0, 2.01, False),
@@ -60,7 +60,14 @@ def test_the_jvm_and_dotnet_have_a_budget_of_their_own_for_memory_and_start_and_
 def test_a_runtime_is_judged_by_its_own_budget(runtime, extra_memory, extra_start, ok):
     verdict = judge([rnd(extra_memory=extra_memory, extra_start=extra_start)] * 3, runtime)
     assert verdict.ok is ok
-    assert ("+64" in verdict.describe()) == (runtime != "python")
+    assert ("+64" in verdict.describe()) == (runtime == "dotnet")
+    assert ("+160" in verdict.describe()) == (runtime == "java")
+
+
+def test_the_jvm_has_a_cpu_budget_of_its_own():
+    assert judge([rnd(extra_cpu=3.0)] * 3, "java").ok
+    assert not judge([rnd(extra_cpu=3.01)] * 3, "java").ok
+    assert not judge([rnd(extra_cpu=1.51)] * 3, "dotnet").ok
 
 
 def test_a_workload_within_the_budget_passes():
@@ -172,3 +179,11 @@ def test_the_reading_before_the_garbage_was_collected_is_published_and_never_jud
     assert record["rounds"][0]["plain"]["memory_unsettled_mib"] == 100.0
     assert record["rounds"][0]["injected"]["memory_unsettled_mib"] == 150.0
     assert as_record([rnd()], judge([rnd()]))["rounds"][0]["injected"]["memory_unsettled_mib"] is None
+
+
+def test_crewai_has_a_cpu_budget_of_its_own_and_python_s_for_the_rest():
+    assert gates_for("python", "crewai") == {**GATES, "cpu_ms_per_call": (3.0, "ms")}
+    assert gates_for("python", "agno") == gates_for("python") == GATES
+    assert judge([rnd(extra_cpu=2.4)] * 3, "python", "crewai").ok
+    assert not judge([rnd(extra_cpu=3.01)] * 3, "python", "crewai").ok
+    assert not judge([rnd(extra_cpu=1.51)] * 3, "python", "agno").ok

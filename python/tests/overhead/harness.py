@@ -287,6 +287,15 @@ def exported_spans(mock: Mock) -> list[dict]:
     return spans
 
 
+def model_calls_of(before: int, after: int, calls: int, combo: str) -> int:
+    """The model requests a workload made in its measured calls, from what its mock had served before and after:
+    at least one per call."""
+    made = after - before
+    if made < calls:
+        raise AssertionError(f"{combo}: {made} model requests for {calls} calls")
+    return made
+
+
 def llm_spans(mock: Mock) -> int:
     return sum(
         1
@@ -377,12 +386,17 @@ class Session:
             self.both(pool, plain, injected, warmup, self.combo.routes)
             # the warm-up's spans are exported before the window opens, so that their export is not counted in it
             wait_for_spans(injected_mock, warmup)
+            served = len(plain_mock.requests())
             before = {c.name: read_cgroup(c) for c in (plain, injected)}
             self.both(pool, plain, injected, CALLS, self.combo.routes)
             # the injected side's spans go out in the exporter's batches: wait until all of them have, so that their
             # CPU is in
             wait_for_spans(injected_mock, warmup + CALLS)
             after = {c.name: read_cgroup(c) for c in (plain, injected)}
+            # The budget is per model call, and a call of an agent workload makes more than one (a round of its loop:
+            # the model asks for a tool, then answers): the side without injection sends nothing but its model
+            # requests, so its mock counts them.
+            model_calls = model_calls_of(served, len(plain_mock.requests()), CALLS, self.combo.id)
             settled = settle((plain, injected), self.combo.settle) if self.combo.settle else {}
         assert llm_spans(injected_mock) >= warmup + CALLS, (
             f"{self.combo.id}: {llm_spans(injected_mock)} of {warmup + CALLS} model-call spans arrived\n"
@@ -391,7 +405,7 @@ class Session:
         assert llm_spans(plain_mock) == 0, "the workload without injection sent spans"
 
         def side(container: Container, start: float, init: float = 0.0) -> gate.Side:
-            cpu = (after[container.name][0] - before[container.name][0]) / 1000.0 / CALLS
+            cpu = (after[container.name][0] - before[container.name][0]) / 1000.0 / model_calls
             unsettled = after[container.name][1]
             return gate.Side(
                 cpu_ms_per_call=cpu,

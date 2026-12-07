@@ -141,3 +141,12 @@ def all_combos() -> list[Combo]:
 
 # What `make ci` measures on every change: one of each runtime, one round each.
 CANARY = ["python3.12-uvicorn", "node22-express"]
+
+# The parts the overhead is measured in, each a job of its own (scripts/lib.sh builds each part's images, the group
+# overhead-<part>): Python's servers, the libraries with a workload of their own, Node.js, Java and .NET.
+PARTS = ("python", "libraries", "node", "java", "dotnet")
+
+
+def part_of(combo: Combo) -> str:
+    """The part a workload is measured in."""
+    return "libraries" if combo.runtime == "python" and combo.fixture else combo.runtime

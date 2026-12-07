@@ -96,12 +96,14 @@ def test_the_overhead_annotation_still_fits_after_artifact_hubs(tmp_path):
         "schema": "impact.overhead.v1",
         "ok": True,
         "worst": {"cpuMsPerCall": 1.234, "memoryMiB": 12.34, "startSeconds": 0.567},
+        "byRuntime": {"python": {"cpuMsPerCall": 1.234, "memoryMiB": 12.34, "startSeconds": 0.567, "workloads": 2}},
         "combos": [{}, {}],
     }
     stamp_chart.stamp_overhead(chart, results, "# Overhead\n")
     annotations = yaml.safe_load((chart / "Chart.yaml").read_text())["annotations"]
     assert (
-        annotations["impact.ai/overhead"] == '{"cpuMsPerCall":1.23,"memoryMiB":12.3,"startSeconds":0.57,"workloads":2}'
+        annotations["impact.ai/overhead"]
+        == '{"python":{"cpuMsPerCall":1.23,"memoryMiB":12.3,"startSeconds":0.57,"workloads":2}}'
     )
     assert len(yaml.safe_load(annotations["artifacthub.io/images"])) == 2
     assert len(yaml.safe_load(annotations["artifacthub.io/changes"])) == 3

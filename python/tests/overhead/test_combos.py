@@ -7,12 +7,14 @@ imported, instrumented and called, and not only with OpenAI."""
 from __future__ import annotations
 
 import http.server
+import os
+import subprocess
 import sys
 import threading
 from pathlib import Path
 
 import harness
-from combos import all_combos
+from combos import PARTS, all_combos, part_of
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -128,3 +130,37 @@ def test_the_calls_take_the_workloads_routes_in_turn():
         server.shutdown()
         server.server_close()
     assert asked == ["/a", "/b", "/a", "/b", "/a"]
+
+
+def test_the_overhead_images_are_every_image_a_workload_is_measured_in():
+    # The overhead is measured in the images `scripts/build-images.sh overhead` builds, and in no others: a workload
+    # whose image is not among them fails as missing, as five did at 0.4.0's release.
+    environment = {key: value for key, value in os.environ.items() if key not in ("IMAGE_PREFIX", "TAG")}
+    listed = subprocess.run(  # noqa: S603 - this repository's own script
+        ["bash", str(ROOT / "scripts" / "build-images.sh"), "overhead"],  # noqa: S607
+        env={**environment, "BUILD_IMAGES_LIST": "1"},
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    needed = {image for combo in all_combos() for image in harness.Setup(combo).images()}
+    assert sorted(needed - set(listed)) == []
+
+
+def test_each_part_builds_the_images_of_its_workloads_and_every_workload_has_a_part():
+    # CI and a release measure each part in a job of its own, which builds only that part's images (overhead-<part>).
+    environment = {key: value for key, value in os.environ.items() if key not in ("IMAGE_PREFIX", "TAG")}
+    for part in PARTS:
+        listed = subprocess.run(  # noqa: S603 - this repository's own script
+            ["bash", str(ROOT / "scripts" / "build-images.sh"), f"overhead-{part}"],  # noqa: S607
+            env={**environment, "BUILD_IMAGES_LIST": "1"},
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+        needed = {image for combo in all_combos() if part_of(combo) == part for image in harness.Setup(combo).images()}
+        assert needed, part
+        assert sorted(needed - set(listed)) == [], part
+    assert {part_of(combo) for combo in all_combos()} == set(PARTS)
