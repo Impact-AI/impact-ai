@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """The GitHub release of a version: its notes come from CHANGELOG.md, its files are the chart, the bills of materials,
-LICENSE and NOTICE with SHA256SUMS and its signature, and it is published from a draft.
+LICENSE and NOTICE with SHA256SUMS and its signature, and it is published from a draft, as the repository's Latest
+release unless it is a pre-release.
 
 scripts/github-release.sh runs here in a copy of the scripts it needs, with cosign and gh replaced by stand-ins that
 write down how they were called; scripts/release_notes.py runs as it is.
@@ -218,8 +219,12 @@ def test_a_version_without_a_dated_changelog_section_is_not_released(tree, chang
     assert calls(tree) == [], "nothing is signed for a release without notes"
 
 
-@pytest.mark.parametrize(("version", "prerelease"), [("0.3.0", False), ("0.3.0-rc1", True)])
-def test_publish_makes_a_draft_with_the_files_then_publishes_it(tree, version, prerelease):
+@pytest.mark.parametrize(
+    ("version", "prerelease", "latest"), [("0.3.0", False, "--latest"), ("0.3.0-rc1", True, "--latest=false")]
+)
+def test_publish_makes_a_draft_with_the_files_then_publishes_it_as_latest_unless_a_prerelease(
+    tree, version, prerelease, latest
+):
     assert run(tree, "prepare", version).returncode == 0
     bundle = tree.parent / "attestation.json"
     bundle.write_text("{}\n")
@@ -229,7 +234,10 @@ def test_publish_makes_a_draft_with_the_files_then_publishes_it(tree, version, p
     assert create.startswith(f"gh release create v{version} --repo {REPOSITORY} --draft --verify-tag --title {version}")
     assert ("--prerelease" in create) is prerelease
     assert "/provenance.sigstore.json" in create and "/SHA256SUMS.sigstore.json" in create
-    assert edit == f"gh release edit v{version} --repo {REPOSITORY} --draft=false"
+    assert "--latest" not in create, "a draft cannot be Latest: the step that publishes it says whether it is"
+    # Said, not left to GitHub's default: the release action's releases in the same repository are made with
+    # --latest=false, and the repository's Latest has to be the kit's final version, never a pre-release.
+    assert edit == f"gh release edit v{version} --repo {REPOSITORY} --draft=false {latest}"
 
 
 def test_publish_refuses_files_that_were_not_prepared(tree):

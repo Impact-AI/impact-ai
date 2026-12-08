@@ -289,7 +289,7 @@ def test_the_kind_shards_run_every_module_of_the_suite_once_in_order():
     named = [module for shard in shards for module in shard["tests"].split()]
     assert sorted(named) == ci_jobs.modules() and len(named) == len(set(named))
     assert all(shard["tests"].split() == sorted(shard["tests"].split()) for shard in shards)
-    assert [shard["shard"] for shard in shards] == ["1", "2", "3", "4"]
+    assert [shard["shard"] for shard in shards] == ["1", "2", "3", "4", "5"]
     # what builds on the cluster another module left stays with it
     together = {
         "e2e/test_8_uninstall.py": "e2e/test_8_auto_cover.py",
@@ -303,7 +303,7 @@ def test_the_kind_shards_run_every_module_of_the_suite_once_in_order():
 def test_a_module_no_shard_names_runs_in_one_more(monkeypatch):
     modules = ci_jobs.modules()
     monkeypatch.setattr(ci_jobs, "modules", lambda: [*modules, "e2e/test_10_new.py"])
-    assert ci_jobs.kind_shards()[-1] == {"shard": "5", "tests": "e2e/test_10_new.py"}
+    assert ci_jobs.kind_shards()[-1] == {"shard": "6", "tests": "e2e/test_10_new.py"}
 
 
 def test_the_workflow_reads_matrices_and_flags(tmp_path):
@@ -314,7 +314,7 @@ def test_the_workflow_reads_matrices_and_flags(tmp_path):
     outputs = outputs_of(tmp_path, argv, {"GITHUB_STEP_SUMMARY": str(summary)})
     assert json.loads(outputs["test"]) == ["checks", "python", "nodejs", "nodejs-libraries", "java", "dotnet"]
     assert outputs["images"] == "true"
-    assert [shard["shard"] for shard in json.loads(outputs["kind"])] == ["1", "2", "3", "4"]
+    assert [shard["shard"] for shard in json.loads(outputs["kind"])] == ["1", "2", "3", "4", "5"]
     assert json.loads(outputs["containers"]) == ["python", "nodejs-22", "nodejs-24", "nodejs-26"]
     assert json.loads(outputs["oldest"]) == json.loads(outputs["kind"])
     assert (outputs["cells"], outputs["overhead"]) == ("[]", "true")
@@ -357,7 +357,7 @@ def cells_and_images(shards):
 
 
 def test_every_cell_runs_once_in_jobs_of_whole_images_that_fit_the_job():
-    """79 fixture images in one job did not fit its 12 minutes (6 December 2026): cells that share an image run in one
+    """79 fixture images in one job took too long (6 December 2026): cells that share an image run in one
     job, no image is built twice, and no job builds more than CELL_FIXTURES."""
     import qualify_python as qualify  # noqa: PLC0415
 

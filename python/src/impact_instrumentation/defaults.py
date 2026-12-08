@@ -25,8 +25,6 @@ DEFAULTS = {
 }
 
 CONTENT_MODE = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"
-# OpenInference's content switches: what its packages put on a span as input and as output.
-OPENINFERENCE_HIDE = ("OPENINFERENCE_HIDE_INPUTS", "OPENINFERENCE_HIDE_OUTPUTS")
 # Modes that keep message content off the span.
 NO_CONTENT_ON_SPAN = {"no_content", "false", "event_only"}
 
@@ -40,10 +38,9 @@ def disabled_instrumentations(environ: Mapping[str, str]) -> set[str]:
 def apply(environ: MutableMapping[str, str]) -> dict[str, str]:
     """Set the defaults the workload did not set; returns what was set.
 
-    OpenLLMetry's Bedrock package has its own content switch (TRACELOOP_TRACE_CONTENT, on by default), and
-    OpenInference's packages (CrewAI's) have theirs (OPENINFERENCE_HIDE_INPUTS and _OUTPUTS, off by default). A
-    content-free OpenTelemetry GenAI mode turns them to no content too, so one setting governs every library; a switch
-    the workload set wins.
+    OpenLLMetry's Bedrock package has its own content switch (TRACELOOP_TRACE_CONTENT, on by default). A content-free
+    OpenTelemetry GenAI mode turns it to no content too, so one setting governs every library; a switch the workload set
+    wins.
     """
     changed = {}
     for name, value in DEFAULTS.items():
@@ -54,9 +51,4 @@ def apply(environ: MutableMapping[str, str]) -> dict[str, str]:
     if mode in NO_CONTENT_ON_SPAN and "TRACELOOP_TRACE_CONTENT" not in environ:
         environ["TRACELOOP_TRACE_CONTENT"] = "false"
         changed["TRACELOOP_TRACE_CONTENT"] = "false"
-    if mode in NO_CONTENT_ON_SPAN:
-        for name in OPENINFERENCE_HIDE:
-            if name not in environ:
-                environ[name] = "true"
-                changed[name] = "true"
     return changed

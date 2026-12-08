@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Every job of CI finishes in under ten minutes, runs on what scripts/ci_jobs.py answers, and its actions are pinned.
+"""Every job of CI runs on what scripts/ci_jobs.py answers, and its actions are pinned.
 
-A job has a time limit of 12 minutes: a job that grows is split into parts, not given longer. Only the overhead
-measurements, of the daily run and the benchmark label, take longer. A change runs the parts of `make ci`; the
-end-to-end suite runs every day on main, and a release publishes nothing before it passed on the tagged commit.
+The jobs that build and test have no time limit of their own: a limit stopped jobs that were only slow. A change runs
+the parts of `make ci`; the end-to-end suite runs every day on main, and a release publishes nothing before it
+passed on the tagged commit.
 """
 
 from __future__ import annotations
@@ -33,9 +33,12 @@ def needs_of(job: dict) -> list[str]:
     return [job["needs"]] if isinstance(job.get("needs"), str) else job.get("needs", [])
 
 
-def test_a_job_has_twelve_minutes_at_most_and_only_the_overhead_measurements_more():
+def test_the_jobs_that_build_and_test_have_no_time_limit_of_their_own():
+    # A 12-minute limit stopped jobs that were only slow (December 2026). `changes`, the two jobs that report a failed
+    # part and the overhead measurements keep theirs.
     for name, job in JOBS.items():
-        assert job["timeout-minutes"] <= (25 if name == "overhead" else 12), name
+        if name not in ("changes", "test", "e2e", "overhead"):
+            assert "timeout-minutes" not in job, name
 
 
 def test_every_job_but_the_first_runs_on_its_answer():

@@ -179,11 +179,3 @@ def test_the_reading_before_the_garbage_was_collected_is_published_and_never_jud
     assert record["rounds"][0]["plain"]["memory_unsettled_mib"] == 100.0
     assert record["rounds"][0]["injected"]["memory_unsettled_mib"] == 150.0
     assert as_record([rnd()], judge([rnd()]))["rounds"][0]["injected"]["memory_unsettled_mib"] is None
-
-
-def test_crewai_has_a_cpu_budget_of_its_own_and_python_s_for_the_rest():
-    assert gates_for("python", "crewai") == {**GATES, "cpu_ms_per_call": (3.0, "ms")}
-    assert gates_for("python", "agno") == gates_for("python") == GATES
-    assert judge([rnd(extra_cpu=2.4)] * 3, "python", "crewai").ok
-    assert not judge([rnd(extra_cpu=3.01)] * 3, "python", "crewai").ok
-    assert not judge([rnd(extra_cpu=1.51)] * 3, "python", "agno").ok

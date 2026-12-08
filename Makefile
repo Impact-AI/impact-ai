@@ -75,11 +75,12 @@ lint-chart: ## helm lint, the vendored Operator chart is the pinned one, no HIGH
 	for script in scripts/*.sh; do bash -n "$$script"; done
 	sh -n scripts/uninstall-cluster-kit.sh
 
-lint-license: ## SPDX header on every source file of ours, the chart's copies of LICENSE and NOTICE, the setup command's copy of LICENSE
+lint-license: ## SPDX header on every source file of ours, the chart's copies of LICENSE and NOTICE, the setup command's and the release action's copies of LICENSE
 	python3 scripts/check_spdx.py
 	cmp LICENSE chart/impact-ai/LICENSE
 	cmp NOTICE chart/impact-ai/NOTICE
 	cmp LICENSE setup/LICENSE
+	cmp LICENSE release-action/LICENSE
 
 ZIZMOR_VERSION ?= 1.32.0
 ACTIONLINT_PY_VERSION ?= 1.7.12.25
@@ -90,9 +91,10 @@ lint-workflows: ## the workflows: actionlint, and zizmor's security audits (no f
 lint-internal: ## nothing internal (hosts, e-mail addresses, account IDs, private addresses, tokens) in the source or the rendered chart; INTERNAL_DETAILS_DENYLIST=<file> adds a company's own names
 	python3 scripts/check_internal_details.py --source --chart
 
-licenses: ## copy LICENSE and NOTICE into the chart (helm packages only the chart directory) and LICENSE into the setup command (npm packs only its folder), put the SPDX header in new files
+licenses: ## copy LICENSE and NOTICE into the chart (helm packages only the chart directory) and LICENSE into the setup command (npm packs only its folder) and the release action (its release's file is only its folder), put the SPDX header in new files
 	cp LICENSE NOTICE chart/impact-ai/
 	cp LICENSE setup/
+	cp LICENSE release-action/
 	python3 scripts/check_spdx.py --add
 
 test-python: ## unit tests of the package and the payload for every architecture and libc, the overhead gate and its report
@@ -101,7 +103,7 @@ test-python: ## unit tests of the package and the payload for every architecture
 test-reporter: ## the reporter's tests, with the race detector
 	cd reporter && go test -race -count=1 ./...
 
-test-chart: ## render checks of the chart (in parallel: a part of `make ci` has twelve minutes)
+test-chart: ## render checks of the chart, in parallel
 	$(UV) pytest chart/tests -n auto -q -p no:cacheprovider
 
 test-nodejs-unit: ## unit tests of the Node.js package, in a container (the official OpenTelemetry encoder is the oracle of the exporter)

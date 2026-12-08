@@ -62,11 +62,12 @@ E2E_PARTS = ("python", "nodejs-22", "nodejs-24", "nodejs-26")
 CELL_FIXTURES = 16
 
 # The kind suite in shards, each on a cluster of its own: its images loaded from the archives `make e2e-images` leaves
-# (about three minutes with the cluster), then its modules in order. A module that builds on the cluster another left
-# stays in that one's shard. The minutes are the medians of 14 runs of the end-to-end job, 5 to 10 November 2026.
+# (about three minutes with the cluster), then its modules in order, then the cluster deleted (about one). A module that
+# builds on the cluster another left stays in that one's shard. The minutes are medians of the shards' jobs on
+# Kubernetes 1.27, 1.34 and 1.37 from 26 November to 6 December 2026: the modules', and the whole job's of its 12.
 KIND_SHARDS = (
     # install, cover, logs, the Operator's role, fail open, a new key, one product, uninstall, beside another
-    # injector: 5.3 minutes
+    # injector: 5.6 minutes, a job of 9.3
     (
         "e2e/test_1_install.py",
         "e2e/test_2_cover.py",
@@ -78,12 +79,16 @@ KIND_SHARDS = (
         "e2e/test_5_uninstall.py",
         "e2e/test_6_report_only.py",
     ),
-    # the install token, from a cluster without the kit: 2.0 minutes
+    # the install token, from a cluster without the kit: 1.6 minutes, a job of 5.0
     ("e2e/test_7_exchange.py",),
-    # automatic coverage, on the token install it makes when it runs without test_7, then its uninstall: 5.5 minutes
-    # and the install
-    ("e2e/test_8_auto_cover.py", "e2e/test_8_copy.py", "e2e/test_8_uninstall.py"),
-    # network capture, the one privileged part of the kit, on a cluster of its own: it needs a kernel that runs eBPF
+    # automatic coverage, on the token install it makes when it runs without test_7, then its uninstall, which goes on
+    # from the pods it covered: 5.9 minutes with the install, a job of 9.2
+    ("e2e/test_8_auto_cover.py", "e2e/test_8_uninstall.py"),
+    # copy to impact.ai, on the token install it makes when it runs alone: 1.6 minutes with the install, a job of 5.2.
+    # Between the two above it took their job to 10.3 minutes, 11.3 at most.
+    ("e2e/test_8_copy.py",),
+    # network capture, the one privileged part of the kit, on a cluster of its own: it needs a kernel that runs eBPF.
+    # 1.6 minutes, a job of 5.4
     ("e2e/test_9_network_capture.py",),
 )
 

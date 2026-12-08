@@ -169,7 +169,6 @@ def test_the_registry_lists_every_instrumentation_with_its_library_range(payload
         "agno": (("agno", "<4,>=2.0.0"),),
         "anthropic": (("anthropic", "<3,>=0.51.0"),),
         "boto3": (("boto3", ""),),  # OpenLLMetry's metadata names the library without a range
-        "crewai": (("crewai", ">=1.10.1"),),  # OpenInference's package: no upper bound, the cells say how far
         "django": (("django", ">=2.0"),),
         "falcon": (("falcon", "<5.0.0,>=1.4.1"),),
         "fastapi": (("fastapi", "~=0.92"),),

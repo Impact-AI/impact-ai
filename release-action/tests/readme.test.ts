@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { finish, prepare } from "../scripts/application.ts";
+import { MAX_CUSTOMER_MESSAGES } from "../scripts/checks.ts";
 import { expression, inputs, outputs, root, steps } from "./action-file.ts";
 
 // The README is what a customer reads before they pin the action: it has to answer completely, and what it shows has to be
@@ -59,6 +60,13 @@ describe("the README answers a customer completely", () => {
     for (const word of ["Development", "Production", "releases/production.json", "reconcile", "never deploys", "never writes"])
       expect(does, word).toContain(word);
     expect(does).toMatch(/neither holds an Azure credential/iu);
+  });
+
+  it("says that a kept check can be a conversation, of as many customer messages as the action plays", () => {
+    const words = ["no", "one", "two", "three", "four", "five"];
+    const does = section("What it does").replace(/\s+/gu, " ");
+    expect(does).toContain(`a conversation of up to ${words[MAX_CUSTOMER_MESSAGES]},`);
+    expect(does).toContain("Only its outcome and how many messages were sent reach impact.ai.");
   });
 
   it("documents every input, every mode and every output the action declares, and no other", () => {

@@ -438,6 +438,8 @@ describe("the starter reports what a Development run will check", () => {
       judges: ["consent_first"],
       failedJudges: [],
       responseIds: [],
+      messages: 1,
+      messagesPlanned: 1,
       reason: null,
     };
     await reporter.case(result, scenario, "7");
@@ -552,6 +554,8 @@ describe("the starter reports what a Development run will check", () => {
           judges: [],
           failedJudges: [],
           responseIds: [],
+          messages: 1,
+          messagesPlanned: 1,
           reason: null,
         },
         scenario,
@@ -582,6 +586,8 @@ describe("the starter reports what a Development run will check", () => {
       judges: ["consent_first"],
       failedJudges: [],
       responseIds: [],
+      messages: 1,
+      messagesPlanned: 1,
       reason: null,
     };
     for (let i = 0; i < 4; i++) await reporter.case(result, scenario, "7");
@@ -611,6 +617,8 @@ describe("the starter reports what a Development run will check", () => {
       judges: ["consent_first"],
       failedJudges: [],
       responseIds: [],
+      messages: 1,
+      messagesPlanned: 1,
       reason: null,
     };
     const answered = async <T>(pending: Promise<T>) => {

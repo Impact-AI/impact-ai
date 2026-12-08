@@ -30,10 +30,8 @@ opentelemetry-instrumentation-google-genai==1.3b0
 opentelemetry-instrumentation-genai-agno==1.3b0
 opentelemetry-instrumentation-genai-llama-index==1.3b0
 opentelemetry-instrumentation-bedrock==0.63.1
-# CrewAI: OpenInference's package, for the crew, agent, task and tool steps (the model calls are the OpenAI SDK's spans).
-# It supports crewai 1.10.1 and later and refuses Python 3.14, as CrewAI does. Its content switch is OpenInference's own
-# (OPENINFERENCE_HIDE_INPUTS and _OUTPUTS), which defaults.apply sets from the kit's content setting.
-openinference-instrumentation-crewai==1.1.30
+# CrewAI has no package here: the kit traces its crew, agent and tool steps itself (the package's crewai_steps.py), and
+# its model calls are the OpenAI SDK's spans.
 
 # Request roots for ASGI and WSGI frameworks
 opentelemetry-instrumentation-asgi==0.66b2

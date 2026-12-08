@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 
-from impact_instrumentation import defaults, otlp
+from impact_instrumentation import otlp
 
 # One more try after a failed attempt: with the 2 s an attempt may take inside the kit, a batch for a gateway that does
 # not answer costs at most 2 + 0.5 + 2 seconds.
@@ -27,40 +27,6 @@ _SPAN_FLAGS_CONTEXT_HAS_IS_REMOTE_MASK = 0x100
 _SPAN_FLAGS_CONTEXT_IS_REMOTE_MASK = 0x200
 
 log = logging.getLogger("impact_instrumentation")
-
-# OpenInference's packages (CrewAI's) set the application's own text on attributes and events that their content
-# switches do not reach: a crew's kickoff inputs, its tasks' descriptions, the values a memory saves. Where the workload
-# asks for no content, such a span (one that names its OpenInference kind) keeps its structure, the names and ids and
-# the model and token counts of its steps, and no other attribute and no event.
-OPENINFERENCE_KIND = "openinference.span.kind"
-STRUCTURE = frozenset(
-    {
-        OPENINFERENCE_KIND,
-        "graph.node.id",
-        "graph.node.parent_id",
-        "tool.name",
-        "task_key",
-        "task_id",
-        "task_name",
-        "crew_key",
-        "crew_id",
-        "kickoff_id",
-        "flow_id",
-        "flow.node.name",
-        "flow.node.type",
-        "llm.model_name",
-        "llm.provider",
-        "llm.system",
-        "llm.token_count.prompt",
-        "llm.token_count.completion",
-        "llm.token_count.total",
-    }
-)
-
-
-def keeps_content(environ: Mapping[str, str]) -> bool:
-    """Whether the workload's content setting lets prompts and answers leave (the kit's default)."""
-    return (environ.get(defaults.CONTENT_MODE) or "").strip().lower() not in defaults.NO_CONTENT_ON_SPAN
 
 
 def _span_flags(context) -> int:
@@ -105,7 +71,7 @@ def _link(link) -> dict:
     return out
 
 
-def _span(span: ReadableSpan, content: bool = True) -> dict:
+def _span(span: ReadableSpan) -> dict:
     ctx = span.get_span_context()
     out: dict = {"traceId": _hex_trace_id(ctx.trace_id), "spanId": _hex_span_id(ctx.span_id)}
     _put(out, "traceState", _trace_state(ctx.trace_state))
@@ -115,12 +81,9 @@ def _span(span: ReadableSpan, content: bool = True) -> dict:
     out["kind"] = span.kind.value + 1  # SDK INTERNAL=0..CONSUMER=4; OTLP INTERNAL=1..CONSUMER=5
     out["startTimeUnixNano"] = str(span.start_time or 0)
     out["endTimeUnixNano"] = str(span.end_time or 0)
-    attributes, events = span.attributes, span.events
-    if not content and OPENINFERENCE_KIND in (attributes or {}):
-        attributes, events = {key: value for key, value in attributes.items() if key in STRUCTURE}, ()
-    _put(out, "attributes", otlp.key_values(attributes))
+    _put(out, "attributes", otlp.key_values(span.attributes))
     _put(out, "droppedAttributesCount", span.dropped_attributes)
-    _put(out, "events", [_event(e) for e in events])
+    _put(out, "events", [_event(e) for e in span.events])
     _put(out, "droppedEventsCount", span.dropped_events)
     _put(out, "links", [_link(link) for link in span.links])
     _put(out, "droppedLinksCount", span.dropped_links)
@@ -132,13 +95,12 @@ def _span(span: ReadableSpan, content: bool = True) -> dict:
     return out
 
 
-def encode_spans(spans: Sequence[ReadableSpan], content: bool = True) -> dict:
-    """An ExportTraceServiceRequest in OTLP JSON, grouped by resource and instrumentation scope. `content` False is the
-    workload's no-content setting (see STRUCTURE)."""
+def encode_spans(spans: Sequence[ReadableSpan]) -> dict:
+    """An ExportTraceServiceRequest in OTLP JSON, grouped by resource and instrumentation scope."""
     grouped: dict = {}
     for span in spans:
         scopes = grouped.setdefault(span.resource, {})
-        scopes.setdefault(span.instrumentation_scope or None, []).append(_span(span, content))
+        scopes.setdefault(span.instrumentation_scope or None, []).append(_span(span))
     resource_spans = []
     for resource, scopes in grouped.items():
         scope_spans = []
@@ -173,7 +135,6 @@ class ImpactSpanExporter(SpanExporter):
         self.url = otlp.traces_endpoint(env)
         self._environ = env
         self._timeout = otlp.timeout_seconds(env)
-        self._content = keeps_content(env)
         self._ca_file = None if otlp.in_kit(env) else env.get("OTEL_EXPORTER_OTLP_CERTIFICATE")
         self._sleep = sleep or self._pause
         self._post = post
@@ -204,7 +165,7 @@ class ImpactSpanExporter(SpanExporter):
         if self._stopped:
             return SpanExportResult.FAILURE
         try:
-            payload = encode_spans(spans, self._content)
+            payload = encode_spans(spans)
         except Exception:  # noqa: BLE001 - a bad span must not take the application down
             self._warn("could not encode %d spans", len(spans), exc_info=True)
             return SpanExportResult.FAILURE

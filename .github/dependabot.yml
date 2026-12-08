@@ -71,8 +71,13 @@ updates:
         patterns:
           - "*"
 
+  # The actions the workflows pin ("/" is .github/workflows and an action.yml at the root), and those the release
+  # action's action.yml pins: they run in customers' jobs, and Dependabot reads a composite action only where it is
+  # listed.
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /release-action
     schedule:
       interval: weekly
     open-pull-requests-limit: 0

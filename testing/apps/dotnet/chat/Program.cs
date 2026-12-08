@@ -6,8 +6,12 @@
 //   POST /chat-in-code   an IChatClient the handler builds itself, outside the services
 //   POST /agent          a Microsoft Agent Framework agent over the registered IChatClient
 //   POST /chat-keyed     an IChatClient registered by type under a key, whose constructor takes the key ([ServiceKey])
+//   GET  /jit            the time the runtime has spent compiling code, in milliseconds, on all its threads: the overhead
+//                        harness counts a window of calls once neither side compiled in it
 // The model is the OpenAI-compatible stub at STUB_URL. Nothing here calls UseOpenTelemetry().
 using System.ClientModel;
+using System.Globalization;
+using System.Runtime;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using OpenAI;
@@ -22,6 +26,7 @@ builder.Services.AddKeyedSingleton<IChatClient, SupportChatClient>("support");
 var app = builder.Build();
 
 app.MapGet("/healthz", () => "ok");
+app.MapGet("/jit", () => JitInfo.GetCompilationTime().TotalMilliseconds.ToString(CultureInfo.InvariantCulture));
 app.MapPost("/chat", async (IChatClient chat) => (await chat.GetResponseAsync("Where is my order?")).Text);
 app.MapPost("/chat-in-code", async () => (await Model().GetResponseAsync("Where is my order?")).Text);
 app.MapPost(

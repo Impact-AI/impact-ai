@@ -14,7 +14,6 @@ that every release publishes what it costs. Standard library only.
 from __future__ import annotations
 
 import argparse
-import collections
 import json
 import sys
 from pathlib import Path
@@ -30,7 +29,6 @@ MEASURES = {
 }
 FIELDS = {"cpu_ms_per_call": "cpuMsPerCall", "memory_mib": "memoryMiB", "start_s": "startSeconds"}
 NAMES = {"python": "Python", "node": "Node.js", "java": "Java", "dotnet": ".NET"}
-LIBRARIES = {"crewai": "CrewAI"}
 SERVERS = {"express": "Express", "httpserver": "the JDK's HTTP server", "aspnetcore": "ASP.NET Core"}
 
 
@@ -86,29 +84,16 @@ def summarize(records: list[dict], version: str) -> dict:
         by_runtime[runtime] = {key: max(c[key] for c in own) for key in BUDGET} | {"workloads": len(own)}
     # The JVM and .NET have budgets of their own for memory and start time (python/tests/overhead/gate.py): by runtime,
     # where it differs.
-    # A runtime's budget is the one most of its workloads have; a workload with another is its library's own
-    # (python/tests/overhead/gate.py LIBRARY_GATES).
     budgets: dict[str, dict[str, float]] = {}
-    library_budgets: dict[str, dict[str, float]] = {}
-    for runtime in NAMES:
-        own = [record for record in records if record["runtime"] == runtime and record.get("budget")]
-        if not own:
-            continue
-        shapes = collections.Counter(json.dumps(record["budget"], sort_keys=True) for record in own)
-        common = json.loads(shapes.most_common(1)[0][0])
-        budgets[runtime] = {FIELDS[metric]: value for metric, value in common.items()}
-        for record in own:
-            if record["budget"] != common:
-                library_budgets[record.get("library") or record["id"]] = {
-                    FIELDS[metric]: value for metric, value in record["budget"].items()
-                }
+    for record in records:
+        if record.get("budget"):
+            budgets[record["runtime"]] = {FIELDS[metric]: value for metric, value in record["budget"].items()}
     first = records[0]
     return {
         "schema": SCHEMA,
         "version": version,
         "budget": BUDGET,
         "budgets": {runtime: budget for runtime, budget in budgets.items() if budget != BUDGET},
-        "libraryBudgets": library_budgets,
         "method": {
             "rounds": first["rounds"],
             "calls": first["calls"],
@@ -148,9 +133,6 @@ def render(summary: dict) -> str:
     rows.append(row("Budget", budget["cpuMsPerCall"], budget["memoryMiB"], budget["startSeconds"]))
     for runtime, own in summary.get("budgets", {}).items():
         rows.append(row(f"Budget, {NAMES[runtime]}", own["cpuMsPerCall"], own["memoryMiB"], own["startSeconds"]))
-    for library, own in summary.get("libraryBudgets", {}).items():
-        name = LIBRARIES.get(library, library)
-        rows.append(row(f"Budget, {name}", own["cpuMsPerCall"], own["memoryMiB"], own["startSeconds"]))
     pinned, free = (" and ".join(NAMES[r] for r in method[key]) for key in ("pinnedRuntimes", "unpinnedRuntimes"))
     if not free:
         pinned = ", each pinned to a core of its own"
@@ -186,11 +168,6 @@ def render(summary: dict) -> str:
             )
             + f"+{own['memoryMiB']:g} MiB and +{own['startSeconds']:g} s, as it loads more"
             for runtime, own in summary.get("budgets", {}).items()
-        )
-        + "".join(
-            f"; for {LIBRARIES.get(library, library)} it is +{own['cpuMsPerCall']:g} ms of CPU per model call, as its "
-            "agent and tool steps cost more"
-            for library, own in summary.get("libraryBudgets", {}).items()
         )
         + ".\n\n"
         "| Workload | CPU per model call | Memory | Start | Init copy | |\n|---|---|---|---|---|---|\n"

@@ -23,6 +23,7 @@ import yaml
 from test_chart import (
     CHART,
     CI_VALUES,
+    cert_manager_objects,
     find,
     helm,
     kinds,
@@ -286,7 +287,7 @@ def test_the_webhook_certificate_is_generated_by_the_chart_and_matches_the_ca_bu
     assert secret["type"] == "kubernetes.io/tls"
     assert set(secret["data"]) == {"tls.crt", "tls.key", "ca.crt"}
     assert pod_webhook(documents, "impact-ai-cover")["clientConfig"]["caBundle"] == secret["data"]["ca.crt"]
-    assert not [d for d in documents if "cert-manager.io" in d["apiVersion"]]
+    assert cert_manager_objects(documents) == []
 
 
 def openssl(args: list[str], pem: str) -> str:

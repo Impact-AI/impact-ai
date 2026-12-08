@@ -89,8 +89,11 @@ def test_no_collector_reporter_instrumentation_or_hook_object_remains(uninstalle
 def test_it_names_the_resource_type_it_keeps(uninstalled):
     # The Operator's resource definition stays: Helm never deletes definitions, and other tools may use it.
     assert exists("crd", "instrumentations.opentelemetry.io")
-    assert "instrumentations.opentelemetry.io" in (
-        UNINSTALL_SCRIPT.read_text() + (UNINSTALL_SCRIPT.parent.parent / "chart/impact-ai/README.md").read_text()
+    # the sentences of the uninstall command and of the chart README that name it
+    readme = (UNINSTALL_SCRIPT.parent.parent / "chart/impact-ai/README.md").read_text()
+    assert "The Operator's resource definition (instrumentations.opentelemetry.io) is" in UNINSTALL_SCRIPT.read_text()
+    assert (
+        "What remains afterwards: **the Operator's resource definition `instrumentations.opentelemetry.io`**" in readme
     )
 
 

@@ -117,28 +117,6 @@ def test_an_explicit_traceloop_setting_wins():
     assert env["TRACELOOP_TRACE_CONTENT"] == "true"
 
 
-@pytest.mark.parametrize("mode", ["NO_CONTENT", "no_content", "false", "EVENT_ONLY"])
-def test_a_content_free_mode_also_hides_what_openinference_packages_record(mode):
-    env = {"OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": mode}
-    changed = defaults.apply(env)
-    assert env["OPENINFERENCE_HIDE_INPUTS"] == env["OPENINFERENCE_HIDE_OUTPUTS"] == "true"
-    assert changed["OPENINFERENCE_HIDE_INPUTS"] == "true"
-
-
-@pytest.mark.parametrize("mode", [None, "SPAN_ONLY", "SPAN_AND_EVENT", "true"])
-def test_content_modes_that_put_content_on_the_span_leave_openinference_alone(mode):
-    env = {} if mode is None else {"OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": mode}
-    defaults.apply(env)
-    assert not [name for name in env if name.startswith("OPENINFERENCE_")]
-
-
-def test_an_explicit_openinference_setting_wins():
-    env = {"OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "NO_CONTENT", "OPENINFERENCE_HIDE_INPUTS": "false"}
-    defaults.apply(env)
-    assert env["OPENINFERENCE_HIDE_INPUTS"] == "false"
-    assert env["OPENINFERENCE_HIDE_OUTPUTS"] == "true"
-
-
 def test_patterns_contain_no_comma():
     # The variable is a comma-separated list: a comma inside a pattern would split it.
     assert all("," not in p for p in defaults.PROBE_PATTERNS)

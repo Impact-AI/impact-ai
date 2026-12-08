@@ -1,6 +1,6 @@
 {
   "name": "impact-ai-release-action",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "description": "The impact.ai release action: composite action, the scripts it runs (Node under type stripping, no dependencies) and their tests.",

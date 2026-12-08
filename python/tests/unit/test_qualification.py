@@ -212,7 +212,7 @@ def test_the_instrumentations_of_ai_libraries_are_decided_by_the_cells_of_the_li
         "azure_ai_inference": ("azure-ai-inference",),
         "azure_ai_projects": ("azure-ai-projects",),
         "boto3": ("botocore",),  # Bedrock's Converse is a botocore call; botocore is not listed as an AI library
-        "crewai": ("crewai",),  # OpenInference's package: the crew, agent, task and tool steps
+        "crewai": ("crewai",),  # the kit's own instrumentation: the crew, agent and tool steps
         "google-genai": ("google-genai",),  # the Gemini API and Vertex AI, through Google's SDK
         "google_adk": ("google-adk",),
         "langchain": ("langchain", "langchain-core", "langgraph"),

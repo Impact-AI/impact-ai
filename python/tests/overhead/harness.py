@@ -15,7 +15,10 @@ One round, for one combination of runtime and server:
      spans are waited for (the exporter's batch delay is the production default), and the cgroup is read again. CPU per
      call is the difference over 300 calls; memory is the working set at the end (memory.current less the inactive file
      cache, which is what Kubernetes counts). A Node.js process is first asked to collect its garbage, on both sides
-     alike (see settle): the working set of a garbage-collected heap is mostly what it has not yet let go of.
+     alike (see settle): the working set of a garbage-collected heap is mostly what it has not yet let go of. So is
+     CrewAI's Python workload, whose allocator keeps what its threads freed. A .NET workload's 300 calls are counted
+     only once neither side's JIT compiler ran in them, 300 more at a time until then (see quiet_window): what the
+     compiler does once is not a cost per call.
 
 The cgroup is read from inside each container (`exec`), so that Docker and Podman, rootful and rootless, are all the
 same.
@@ -30,7 +33,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -65,7 +68,15 @@ SETTLE_WAIT = 1.0  # seconds a process is given to collect its garbage before th
 SETTLE_STEP = 0.25  # seconds between two readings of the memory while it settles
 SETTLE_QUIET = 256 * 1024  # bytes: a reading within this of the one before it is the same reading
 SETTLE_TIMEOUT = 30.0  # seconds after which a memory that is still moving is an error
+SETTLE_PASS_QUIET = 1024 * 1024  # bytes: a collection that gives back less than this on every side is the last
+SETTLE_PASSES = 3  # collections asked for at most
+JIT_QUIET_MS = 0.1  # ms per model call a side's JIT compiler may spend in a window that is counted
+JIT_WINDOWS = 10  # windows after which a round whose JIT compiler is still compiling is no measurement
+JIT_ROUND_ATTEMPTS = 3  # times a round that is no measurement is measured again from scratch, the last an error
 MIB = 1048576.0
+
+# A measured window: the cgroup of each side before and after it (read_cgroup), and the model calls it made.
+Window = tuple[dict[str, tuple[int, int]], dict[str, tuple[int, int]], int]
 
 
 class Setup:
@@ -211,7 +222,28 @@ def settle(containers: Sequence[Container], signal: str) -> dict[str, int]:
     sides are asked, at the same moment and the same way, to collect as V8 does when memory is short (`signal`:
     testing/apps/nodejs/src/settle.cjs), and the memory is read when it has stopped falling. The reading before the
     collection is kept beside it (Side.memory_unsettled_mib): published, not judged.
+
+    CrewAI's Python workload is read the same way, for a reason of the same kind: each request builds a crew in a
+    thread of its own, and glibc keeps what each thread's arena freed. Over 300 calls the process grew by 23 to 78 MiB
+    without the kit and by 27 to 44 with it; on the signal it collects its garbage and trims its allocator
+    (testing/apps/app_crewai.py). A process may free more after a collection than in it: the exporter of the injected
+    side let go of 15 to 30 MiB more by the time a second collection came, 2 to 3 s later (the side without the kit,
+    3 to 4). So the collection is asked for again until one gives back less than SETTLE_PASS_QUIET on every side,
+    SETTLE_PASSES times at most; after two, the sides read 219 to 224 and 228 to 232 MiB, with the kit's CrewAI steps,
+    without them and with OpenInference's package alike. What an exporter holds between two exports under load is in
+    the reading before the collection, which the record keeps.
     """
+    settled: dict[str, int] = {}
+    for _ in range(SETTLE_PASSES):
+        reading = settle_once(containers, signal)
+        if settled and all(abs(reading[name] - settled[name]) <= SETTLE_PASS_QUIET for name in reading):
+            return reading
+        settled = reading
+    return settled
+
+
+def settle_once(containers: Sequence[Container], signal: str) -> dict[str, int]:
+    """The working set, in bytes, of each container once the memory has stopped falling after one collection."""
     for container in containers:
         run("kill", "--signal", signal, container.name)
     time.sleep(SETTLE_WAIT)
@@ -225,6 +257,66 @@ def settle(containers: Sequence[Container], signal: str) -> dict[str, int]:
         last = now
     names = ", ".join(last)
     raise AssertionError(f"the memory of {names} was still moving {SETTLE_TIMEOUT:.0f} s after the collection")
+
+
+class StillCompiling(AssertionError):
+    """A round whose JIT compiler was still compiling after JIT_WINDOWS windows: no measurement."""
+
+
+def jit_ms(container: Container) -> float:
+    """The time the workload's runtime has spent compiling code so far, in milliseconds, on all its threads: the .NET
+    fixture's GET /jit, System.Runtime.JitInfo.GetCompilationTime."""
+    connection = http.client.HTTPConnection("127.0.0.1", container.port, timeout=10)
+    try:
+        connection.request("GET", "/jit")
+        response = connection.getresponse()
+        body = response.read()
+    finally:
+        connection.close()
+    if response.status != 200:
+        raise AssertionError(f"{container.name}: GET /jit answered HTTP {response.status} {body[:200]!r}")
+    return float(body)
+
+
+def quiet_window(
+    sides: Sequence[Container],
+    window: Callable[[], Window],
+    *,
+    jit: bool,
+    combo: str,
+    label: Callable[[Container], str] = lambda container: container.name,
+) -> tuple[Window, dict[str, float], int]:
+    """The window of a round that is counted, each side's JIT compile time in it per model call, and how many windows
+    were measured: the first, or for a workload whose runtime compiles as it goes (jit), the first in which neither
+    side's compiler spent more than JIT_QUIET_MS per model call.
+
+    .NET compiles a method again, optimised, once it has been called 30 times, on a thread of its own, after a delay
+    that every newly compiled method extends and that is ten times as long on a single core (one side's, where the
+    sides are pinned). That is done once, and it was what .NET 10's windows measured: 1.6 to 3.1 s of compiling in a
+    window of 300 calls, on either side. With a core for each side the injected one read from 0.8 ms per call below
+    the side without injection to 4.6 ms above it, and below it in 17 of 18 rounds on two cores; once both had
+    compiled, the sides differed by less than 0.25 ms per call. Both sides now run without that delay
+    (combos.DOTNET_ENV), so that the recompiling is done in the warm-up, and this rule is what shows it was. A workload
+    still compiling after JIT_WINDOWS windows is no measurement (StillCompiling): .NET 10 sometimes compiles in bursts
+    for longer than that, on either side, the one without injection too (0.61 and 0.91 ms per model call in a tenth
+    window), so such a round is measured again from scratch (measure), and only the last of JIT_ROUND_ATTEMPTS is an
+    error.
+    """
+    compiling: dict[str, float] = {}
+    labels = {c.name: label(c) for c in sides}
+    for measured in range(1, (JIT_WINDOWS if jit else 1) + 1):
+        compiled = {c.name: jit_ms(c) for c in sides} if jit else {}
+        counted = window()
+        if not jit:
+            return counted, {}, measured
+        compiling = {c.name: (jit_ms(c) - compiled[c.name]) / counted[2] for c in sides}
+        if all(ms <= JIT_QUIET_MS for ms in compiling.values()):
+            return counted, compiling, measured
+    spent = ", ".join(f"{labels[name]} {ms:.2f}" for name, ms in compiling.items())
+    raise StillCompiling(
+        f"{combo}: the JIT compiler was still compiling after {JIT_WINDOWS} windows of {CALLS} calls "
+        f"(ms per model call in the last: {spent})"
+    )
 
 
 def wait_for_probe(container: Container, timeout: float = 120.0) -> None:
@@ -352,7 +444,7 @@ class Session:
         return volume, time.monotonic() - started
 
     def start_side(self, mock: Mock, *, injected: bool, volume: str | None, cpu: int | None) -> tuple[Container, float]:
-        env = {"STUB_URL": mock.internal_url}
+        env = {"STUB_URL": mock.internal_url, **dict(self.combo.env)}
         if injected:
             env.update(self.setup.injected_env(mock.internal_url))
         extra = ["--cpuset-cpus", str(cpu)] if cpu is not None else []
@@ -374,6 +466,18 @@ class Session:
         return container, time.monotonic() - started
 
     def one_round(self) -> gate.Round:
+        """One paired round; what it started is stopped and removed when it ends, whether it was measured or not."""
+        first, first_volume = len(self.containers), len(self.volumes)
+        try:
+            return self.measure_round()
+        finally:
+            for container in self.containers[first:]:
+                container.stop()
+            for volume in self.volumes[first_volume:]:
+                run("volume", "rm", "-f", volume, check=False)
+            del self.containers[first:], self.volumes[first_volume:]
+
+    def measure_round(self) -> gate.Round:
         plain_mock, injected_mock = self.mock(), self.mock()
         volume, copy_seconds = self.copy_payload()
         cpus = self.cpus or (None, None)
@@ -386,21 +490,33 @@ class Session:
             self.both(pool, plain, injected, warmup, self.combo.routes)
             # the warm-up's spans are exported before the window opens, so that their export is not counted in it
             wait_for_spans(injected_mock, warmup)
-            served = len(plain_mock.requests())
-            before = {c.name: read_cgroup(c) for c in (plain, injected)}
-            self.both(pool, plain, injected, CALLS, self.combo.routes)
-            # the injected side's spans go out in the exporter's batches: wait until all of them have, so that their
-            # CPU is in
-            wait_for_spans(injected_mock, warmup + CALLS)
-            after = {c.name: read_cgroup(c) for c in (plain, injected)}
-            # The budget is per model call, and a call of an agent workload makes more than one (a round of its loop:
-            # the model asks for a tool, then answers): the side without injection sends nothing but its model
-            # requests, so its mock counts them.
-            model_calls = model_calls_of(served, len(plain_mock.requests()), CALLS, self.combo.id)
+            sent = warmup
+
+            def window() -> Window:
+                nonlocal sent
+                served = len(plain_mock.requests())
+                before = {c.name: read_cgroup(c) for c in (plain, injected)}
+                self.both(pool, plain, injected, CALLS, self.combo.routes)
+                sent += CALLS
+                # the injected side's spans go out in the exporter's batches: wait until all of them have, so that
+                # their CPU is in
+                wait_for_spans(injected_mock, sent)
+                after = {c.name: read_cgroup(c) for c in (plain, injected)}
+                # The budget is per model call, and a call of an agent workload makes more than one (a round of its
+                # loop: the model asks for a tool, then answers): the side without injection sends nothing but its
+                # model requests, so its mock counts them.
+                return before, after, model_calls_of(served, len(plain_mock.requests()), CALLS, self.combo.id)
+
+            (before, after, model_calls), compiling, windows = quiet_window(
+                (plain, injected),
+                window,
+                jit=self.combo.quiet_jit,
+                combo=self.combo.id,
+                label=lambda container: "injected" if container is injected else "plain",
+            )
             settled = settle((plain, injected), self.combo.settle) if self.combo.settle else {}
-        assert llm_spans(injected_mock) >= warmup + CALLS, (
-            f"{self.combo.id}: {llm_spans(injected_mock)} of {warmup + CALLS} model-call spans arrived\n"
-            f"{injected.logs()[-2000:]}"
+        assert llm_spans(injected_mock) >= sent, (
+            f"{self.combo.id}: {llm_spans(injected_mock)} of {sent} model-call spans arrived\n{injected.logs()[-2000:]}"
         )
         assert llm_spans(plain_mock) == 0, "the workload without injection sent spans"
 
@@ -413,12 +529,12 @@ class Session:
                 start_s=start,
                 init_s=init,
                 memory_unsettled_mib=unsettled / MIB if settled else None,
+                jit_ms_per_call=compiling.get(container.name),
             )
 
-        measured = gate.Round(plain=side(plain, plain_start), injected=side(injected, injected_start, copy_seconds))
-        for container in (plain, injected, *[c for c in self.containers if c.name.startswith("kit-test-mock-")]):
-            container.stop()
-        run("volume", "rm", "-f", volume, check=False)
+        measured = gate.Round(
+            plain=side(plain, plain_start), injected=side(injected, injected_start, copy_seconds), windows=windows
+        )
         return measured
 
     @staticmethod
@@ -446,7 +562,19 @@ def measure(combo: Combo, rounds: int) -> tuple[list[gate.Round], dict]:
     """`rounds` paired rounds of one combination: the rounds, and what was true of the machine they ran on."""
     session = Session(combo)
     try:
-        measured = [session.one_round() for _ in range(rounds)]
-        return measured, {"pinned": session.cpus is not None, "cpus": list(session.cpus) if session.cpus else None}
+        measured, discarded = [], 0
+        for _ in range(rounds):
+            for attempt in range(1, JIT_ROUND_ATTEMPTS + 1):
+                try:
+                    measured.append(session.one_round())
+                    break
+                except StillCompiling:
+                    if attempt == JIT_ROUND_ATTEMPTS:
+                        raise
+                    discarded += 1
+        machine = {"pinned": session.cpus is not None, "cpus": list(session.cpus) if session.cpus else None}
+        if combo.quiet_jit:
+            machine["rounds_still_compiling"] = discarded  # measured again: published, not judged
+        return measured, machine
     finally:
         session.close()

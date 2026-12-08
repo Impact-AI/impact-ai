@@ -34,6 +34,9 @@ GUNICORN = [
 # harness.settle().
 NODE_EXPRESS = ("node", "--expose-gc", "--require", "/src/settle.cjs", "express.cjs")
 NODE_SETTLE = "USR2"
+# The same signal makes CrewAI's Python workload collect its garbage and trim its allocator
+# (testing/apps/app_crewai.py).
+PYTHON_SETTLE = "USR2"
 
 # The calls a workload makes, in turn, one per request.
 OPENAI = ("/chat/openai",)
@@ -44,8 +47,17 @@ JAVAS = ["17", "21", "25"]
 DOTNETS = ["10.0", "8.0"]
 # A JVM and the CLR compile what they run as it gets hot: on one machine a plain ASP.NET Core workload used 4.9 ms
 # of CPU per call over its first 300 calls after 100 of warm-up, and the workload that is measured is the one that
-# has settled.
+# has settled. A .NET workload's window is moreover counted only once neither side's compiler ran in it
+# (Combo.quiet_jit, harness.quiet_window).
 JIT_WARMUP = 1000
+# Both sides of a .NET workload run with .NET's call-counting delay off. .NET waits until no new method has been
+# compiled for 100 ms (1 s on a single core) before it counts calls toward recompiling a method optimised, and every
+# newly compiled method restarts the wait, so the recompiling came in bursts long after the warm-up: one round of .NET
+# 10 still compiled 0.61 ms per model call in its tenth window of 300 calls. Without the delay a method is recompiled
+# once it has been called 30 times, in the warm-up. That changes when .NET optimises, not the code it runs once it has,
+# and it moves no start: the injected .NET 10 side took 2.65 times as long as the plain one to start without the delay
+# and 2.69 times with it.
+DOTNET_ENV = (("DOTNET_TC_CallCountingDelayMs", "0"),)
 # google-genai's workload: the Gemini API and Vertex AI, sync, async and streaming (testing/apps/app_google_genai.py).
 GOOGLE_GENAI = (
     "/chat/google-genai/gemini/sync",
@@ -82,6 +94,9 @@ class Combo:
     warmup: int | None = (
         None  # warm-up calls where the default is too few: a JIT compiler needs more than an interpreter
     )
+    # whether its window is counted only once neither side's JIT compiler ran in it, read from the fixture's GET /jit
+    quiet_jit: bool = False
+    env: tuple[tuple[str, str], ...] = ()  # the environment both sides get, the one without injection too
 
 
 def all_combos() -> list[Combo]:
@@ -105,6 +120,9 @@ def all_combos() -> list[Combo]:
                 routes=routes,
                 fixture=library,
                 library=library,
+                # CrewAI's workload keeps freed memory in its allocator's thread arenas until it is told to give it
+                # back (testing/apps/app_crewai.py): read after it has, as a Node.js workload's is
+                settle=PYTHON_SETTLE if library == "crewai" else None,
             )
         )
     for java in JAVAS:
@@ -134,6 +152,8 @@ def all_combos() -> list[Combo]:
                 routes=DOTNET_CHAT,
                 warmup=JIT_WARMUP,
                 library="Microsoft.Extensions.AI",
+                quiet_jit=True,
+                env=DOTNET_ENV,
             )
         )
     return combos

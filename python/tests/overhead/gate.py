@@ -38,18 +38,9 @@ RUNTIME_GATES = {
 }
 
 
-# A library whose own steps cost more than its runtime's budget has one of its own, as the definition decided on
-# 2026-12-01 for CrewAI: its package traces the crew, agent and tool steps with their content, measured +2.3 to +2.5 ms
-# of CPU per model call (spread over the OpenTelemetry SDK, OpenInference's serialization and CrewAI's event hooks), and
-# nothing in the kit alone brings it to +1.5; it is held to +3 ms, every other library to its runtime's budget.
-LIBRARY_GATES = {
-    "crewai": {"cpu_ms_per_call": (3.0, "ms")},
-}
-
-
-def gates_for(runtime: str, library: str | None = None) -> dict[str, tuple[float, str]]:
-    """The budget of a runtime's workloads, by metric, and of a workload of a library that has one of its own."""
-    return {**GATES, **RUNTIME_GATES.get(runtime, {}), **LIBRARY_GATES.get(library or "", {})}
+def gates_for(runtime: str) -> dict[str, tuple[float, str]]:
+    """The budget of a runtime's workloads, by metric."""
+    return {**GATES, **RUNTIME_GATES.get(runtime, {})}
 
 
 @dataclass(frozen=True)
@@ -61,12 +52,16 @@ class Side:
     start_s: float  # from starting the workload to its first answer on the probe
     init_s: float = 0.0  # the init container's copy of the payload, before the workload starts: published, not judged
     memory_unsettled_mib: float | None = None  # the reading before the garbage was collected: published, not judged
+    # the time its JIT compiler spent in the window counted, per model call (.NET: harness.quiet_window): published,
+    # not judged
+    jit_ms_per_call: float | None = None
 
 
 @dataclass(frozen=True)
 class Round:
     plain: Side
     injected: Side
+    windows: int = 1  # the windows of calls measured, the last of them counted (harness.quiet_window)
 
     def difference(self, metric: str) -> float:
         return getattr(self.injected, metric) - getattr(self.plain, metric)
@@ -105,14 +100,13 @@ def median(values: Sequence[float]) -> float:
     return statistics.median(values)
 
 
-def judge(rounds: Sequence[Round], runtime: str = "python", library: str | None = None) -> Verdict:
-    """The verdict of one measurement: the median of the paired differences against each budget of the runtime, or of
-    the library where it has one of its own."""
+def judge(rounds: Sequence[Round], runtime: str = "python") -> Verdict:
+    """The verdict of one measurement: the median of the paired differences against each budget of the runtime."""
     if not rounds:
         raise ValueError("a measurement has at least one round")
     differences = paired_differences(rounds)
     medians = {metric: median(values) for metric, values in differences.items()}
-    gates = gates_for(runtime, library)
+    gates = gates_for(runtime)
     return Verdict(
         differences=differences,
         median=medians,
@@ -138,7 +132,7 @@ def needs_rerun(attempts: Sequence[Verdict]) -> bool:
 def as_record(rounds: Sequence[Round], verdict: Verdict) -> dict:
     """The attempt as the report keeps it: every round, and what was concluded."""
     return {
-        "rounds": [{"plain": asdict(r.plain), "injected": asdict(r.injected)} for r in rounds],
+        "rounds": [{"plain": asdict(r.plain), "injected": asdict(r.injected), "windows": r.windows} for r in rounds],
         "differences": verdict.differences,
         "median": verdict.median,
         "ok": verdict.ok,

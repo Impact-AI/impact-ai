@@ -112,4 +112,15 @@ describe("the folder's documents", () => {
   it("has the README, the security policy and the release steps", () => {
     for (const name of ["README.md", "SECURITY.md", "RELEASING.md"]) expect(existsSync(join(root, name)), name).toBe(true);
   });
+
+  it("carries the repository's licence, word for word, since a release's file is this folder and nothing else", () => {
+    // The release workflow archives release-action/ alone, so the folder holds its own copy (`make licenses` writes it,
+    // `make lint-license` compares it, as for the chart and the setup command). Outside the repository, in an unpacked
+    // release, there is no root LICENSE to compare with, as there is no mise.toml.
+    expect(read("LICENSE")).toContain("Apache License\n                           Version 2.0, January 2004");
+    expect(read("package.json")).toContain('"license": "Apache-2.0"');
+    const repository = resolve(root, "../LICENSE");
+    if (existsSync(join(root, "../mise.toml")) || existsSync(repository))
+      expect(read("LICENSE"), "the copy of the repository's LICENSE").toBe(readFileSync(repository, "utf8"));
+  });
 });

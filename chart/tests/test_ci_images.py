@@ -7,7 +7,7 @@ application images in python/tests/image. A test that names an image no group of
 "missing images", and nowhere else, because a workstation has built everything: this reads both and compares them.
 
 The Node.js tests run in two parts, `make ci-nodejs` and `make ci-nodejs-libraries`, each of which builds only
-the fixture directories (testing/apps/nodejs/versions) its tests run in, to fit the twelve minutes of its job.
+the fixture directories (testing/apps/nodejs/versions) its tests run in.
 """
 
 from __future__ import annotations

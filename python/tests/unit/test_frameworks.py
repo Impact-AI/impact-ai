@@ -173,7 +173,7 @@ def test_every_entry_is_a_normalized_distribution_name_and_every_tracer_is_one_t
         }, name
 
 
-def test_crewai_is_traced_by_openinferences_instrumentation_where_the_image_ships_it():
+def test_crewai_is_traced_by_the_kits_own_instrumentation_where_the_image_ships_it():
     assert survey({"crewai": "1.15.45"}, available=SHIPPED | {"crewai"}).untraced == []
     assert survey({"crewai": "1.15.45"}, available=SHIPPED).untraced == ["crewai 1.15.45"]
 

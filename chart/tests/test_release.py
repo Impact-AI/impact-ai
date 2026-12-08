@@ -165,7 +165,10 @@ def test_the_readme_shows_the_commands_the_uninstall_script_runs():
         "=='$NAMESPACE/impact'",  # and only the kit's own value: this install's namespace and Instrumentation
     ):
         assert needle in script, needle
-    assert "instrumentations.opentelemetry.io" in readme  # names the resource type it keeps
+    # names the resource type it keeps
+    assert (
+        "What remains afterwards: **the Operator's resource definition `instrumentations.opentelemetry.io`**" in readme
+    )
 
 
 # Sentences that were in the README and stopped being true. A claim that comes back has to be true again first.

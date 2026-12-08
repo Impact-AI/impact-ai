@@ -22,8 +22,8 @@
 # published and how to verify it (scripts/release_notes.py). Between the two steps the workflow records the build
 # provenance of the files listed in SHA256SUMS; publish attaches it as provenance.sigstore.json when PROVENANCE_BUNDLE
 # names it. publish makes a draft release of the tag v<number> (which has to exist), uploads the files, and publishes
-# it: with immutable releases on, the release and its files never change after that. A pre-release version (0.3.0-rc1)
-# is published as a pre-release.
+# it: with immutable releases on, the release and its files never change after that. A final version is published as
+# the repository's Latest release; a pre-release version (0.3.0-rc1) as a pre-release, never Latest.
 #
 # Signing is keyless with the job's id-token permission, as for the images, or with COSIGN_KEY in a rehearsal
 # (scripts/lib.sh), whose public key COSIGN_PUBLIC_KEY verifies it. publish needs gh with GH_TOKEN allowed to write
@@ -100,9 +100,16 @@ publish() {
     cp "$PROVENANCE_BUNDLE" "$files/provenance.sigstore.json"
   fi
   local -a flags=(--repo "$repository" --draft --verify-tag --title "$number" --notes-file "$out/NOTES.md")
-  if [[ "$number" == *-* ]]; then flags+=(--prerelease); fi
+  # A final version is the repository's Latest release, and a pre-release never is: said when it is published, not
+  # left to GitHub's default, because the release action's releases in the same repository are made with
+  # --latest=false and the repository's Latest is otherwise whichever release GitHub picks.
+  local latest=--latest
+  if [[ "$number" == *-* ]]; then
+    flags+=(--prerelease)
+    latest=--latest=false
+  fi
   gh release create "$tag" "${flags[@]}" "$files"/*
-  gh release edit "$tag" --repo "$repository" --draft=false
+  gh release edit "$tag" --repo "$repository" --draft=false "$latest"
   echo "published the GitHub release $tag of $repository"
 }
 
