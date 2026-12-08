@@ -284,22 +284,3 @@ def test_a_jvm_and_a_dotnet_workload_are_judged_and_reported_by_the_budget_of_th
     )
     assert only_python["budgets"] == {}
     assert "Budget, " not in overhead_report.render(only_python)
-
-
-def test_a_library_with_a_budget_of_its_own_is_reported_by_it_and_leaves_its_runtime_s_budget_alone(directory):
-    rec = record("python", "3.12", "uvicorn", 2.4, 18.0, 0.5)
-    rec["id"] = "python3.12-uvicorn-crewai"
-    rec["library"] = "crewai"
-    rec["budget"] = {"cpu_ms_per_call": 3.0, "memory_mib": 40.0, "start_s": 2.0}
-    (directory / "combos" / f"{rec['id']}.json").write_text(json.dumps(rec))
-    for path in (directory / "combos").glob("python*.json"):
-        other = json.loads(path.read_text())
-        if other["id"] != rec["id"]:
-            other["budget"] = {"cpu_ms_per_call": 1.5, "memory_mib": 40.0, "start_s": 2.0}
-            path.write_text(json.dumps(other))
-    summary = overhead_report.summarize(overhead_report.load(directory), "0.4.1")
-    assert summary["budgets"] == {}, "Python's budget is unchanged"
-    assert summary["libraryBudgets"] == {"crewai": {"cpuMsPerCall": 3.0, "memoryMiB": 40.0, "startSeconds": 2.0}}
-    text = overhead_report.render(summary)
-    assert "| Budget, CrewAI | +3.00 ms | +40.0 MiB | +2.00 s |" in text
-    assert "for CrewAI it is +3 ms of CPU per model call, as its agent and tool steps cost more" in text

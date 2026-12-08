@@ -26,7 +26,9 @@ request in your repository (`agent/`, with the release marker `agent/release.jso
   action reads the Azure ids for the environment, works out from the earlier attempts of the run whether this attempt may
   write a version, and, after your Azure login, fetches the private check inputs, writes one immutable version of the agent
   to your Azure project, runs the kept checks against it, keeps the bundle, and publishes the confirmation. A check that
-  finds something, or cannot be examined, stops the release before any receipt exists.
+  finds something, or cannot be examined, stops the release before any receipt exists. A kept check is one customer
+  message, or a conversation of up to three, each sent after the agent answered the one before; a conversation that does
+  not reach its last message cannot be examined. Only its outcome and how many messages were sent reach impact.ai.
 * In **Production**, a push to the branch `production` runs `.github/workflows/azure-production.yml`. Production releases only
   what was reviewed: the pin `releases/production.json` names a successful Development run and the bundle it kept (a
   promotion), or an earlier Production release (a rollback). The action verifies the pin, that run and every field of its
@@ -255,4 +257,5 @@ test` here, runs them. [RELEASING.md](RELEASING.md) says how a version is releas
 
 ## Licence and security
 
-Apache License 2.0, see [the repository's LICENSE](../LICENSE). Report a vulnerability as described in [SECURITY.md](SECURITY.md).
+Apache License 2.0, see [LICENSE](LICENSE): the repository's licence, which each release's file carries. Report a
+vulnerability as described in [SECURITY.md](SECURITY.md).

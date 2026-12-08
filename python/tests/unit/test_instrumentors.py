@@ -5,6 +5,7 @@ tracer provider, and never over a choice the application made."""
 
 from __future__ import annotations
 
+import importlib
 import os
 import sys
 import types
@@ -85,7 +86,7 @@ def test_each_of_them_asks_the_runtime_for_the_global_provider(instrumentor):
 
 def test_the_registry_names_each_of_them_once_with_a_class_that_exists():
     for name, module, cls, _required, _any in instrumentors.REGISTRY:
-        assert getattr(sys.modules[module], cls), name
+        assert getattr(importlib.import_module(module), cls), name
     assert len({entry[0] for entry in instrumentors.REGISTRY}) == len(instrumentors.REGISTRY)
 
 

@@ -56,6 +56,17 @@ def kinds(documents: list) -> set[str]:
     return {d["kind"] for d in documents}
 
 
+def cert_manager_objects(documents: list) -> list[tuple[str, str]]:
+    """(kind, name) of each object in one of cert-manager's API groups, cert-manager.io and its subgroups
+    (acme.cert-manager.io): the group is the object's apiVersion before the slash."""
+    found = []
+    for d in documents:
+        group = d["apiVersion"].rpartition("/")[0]
+        if group == "cert-manager.io" or group.endswith(".cert-manager.io"):
+            found.append((d["kind"], d["metadata"]["name"]))
+    return found
+
+
 def pod_specs(documents: list):
     for d in documents:
         if d["kind"] in ("Deployment", "StatefulSet", "DaemonSet"):
@@ -157,7 +168,7 @@ def test_what_the_chart_installs(docs):
 
 
 def test_no_cert_manager(docs):
-    assert not [d for d in docs if "cert-manager.io" in d["apiVersion"]]
+    assert cert_manager_objects(docs) == []
     annotated = [d for d in docs if any("cert-manager" in k for k in (d["metadata"].get("annotations") or {}))]
     assert annotated == []
 

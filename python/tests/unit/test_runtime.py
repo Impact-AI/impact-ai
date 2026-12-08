@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from impact_instrumentation import detect, runtime
+from impact_instrumentation import detect, instrumentors, runtime
 
 REGISTRY = (
     ("anthropic", "m_anthropic", "AnthropicInstrumentor", (("anthropic", "<2,>=0.51.0"),), ()),
@@ -60,13 +60,11 @@ def test_the_reason_says_what_impact_ai_traces_and_then_what_the_workload_runs()
     assert runtime.unsupported(plan({"anthropic": "1.17.0"})["anthropic"]) == ""
 
 
-CREWAI = ("crewai", "m_crewai", "CrewAIInstrumentor", (("crewai", ">=1.10.1"),), ())
-
-
-def test_crewai_is_traced_from_the_release_its_cells_prove_not_from_the_packages_floor(monkeypatch):
-    # OpenInference's package says 1.10.1; the matrix found CrewAI before 1.15.21 does not start beside the payload's
-    # OpenTelemetry (runtime.FLOORS).
-    monkeypatch.setattr(runtime, "registry", lambda: (*REGISTRY, CREWAI))
+def test_crewai_is_traced_by_the_kit_itself_from_the_release_its_cells_start_at(monkeypatch):
+    # The matrix found CrewAI before 1.15.21 does not start beside the payload's OpenTelemetry (instrumentors.REGISTRY).
+    crewai = next(entry for entry in instrumentors.REGISTRY if entry[0] == "crewai")
+    monkeypatch.setattr(runtime, "registry", lambda: (*REGISTRY, crewai))
+    assert plan({"crewai": "1.15.45"})["crewai"].module == "impact_instrumentation.crewai_steps"
     assert runtime.unsupported(plan({"crewai": "1.15.45"})["crewai"]) == ""
     assert runtime.unsupported(plan({"crewai": "1.15.21"})["crewai"]) == ""
     assert runtime.unsupported(plan({"crewai": "1.12.0"})["crewai"]) == (
@@ -188,6 +186,23 @@ class FrameworkInstrumentor:
         type(self).seen.append(kwargs)
 
 
+class AsgiMiddleware:
+    """Takes what the ASGI middleware's constructor takes (0.66b2) and keeps which of its spans it leaves out."""
+
+    def __init__(self, app, excluded_urls=None, tracer=None, meter=None, exclude_spans=None):
+        self.app, self.exclude_spans = app, exclude_spans
+
+
+class StarletteLikeInstrumentor:
+    """Like Starlette's (0.66b2, and 0.67b1): takes no `exclude_spans`, and adds the middleware its own module names
+    `OpenTelemetryMiddleware` to every app the application makes."""
+
+    seen: list[dict] = []
+
+    def instrument(self, **kwargs):
+        type(self).seen.append(kwargs)
+
+
 class FailingInstrumentor:
     def instrument(self, **kwargs):
         import os
@@ -208,18 +223,21 @@ def applied(monkeypatch):
     module.FailingInstrumentor = FailingInstrumentor
     framework = types.ModuleType("fake_framework_instrumentation")
     framework.FrameworkInstrumentor = FrameworkInstrumentor
+    framework.StarletteLikeInstrumentor = StarletteLikeInstrumentor
+    framework.OpenTelemetryMiddleware = AsgiMiddleware
     monkeypatch.setitem(sys.modules, module.__name__, module)
     monkeypatch.setitem(sys.modules, framework.__name__, framework)
     monkeypatch.delenv(EMIT_EVENT, raising=False)
     GoogleLikeInstrumentor.seen = []
     FrameworkInstrumentor.seen = []
+    StarletteLikeInstrumentor.seen = []
     made = []
 
-    def apply(cls: str = "GoogleLikeInstrumentor") -> runtime.Hooks:
+    def apply(cls: str = "GoogleLikeInstrumentor", name: str = "google-genai") -> runtime.Hooks:
         handler = runtime.Hooks({"IMPACT_OTLP_ENDPOINT": "http://127.0.0.1:9"}, lambda exc: None, lambda a, s: None)
         made.append(handler)
-        where = framework.__name__ if cls == "FrameworkInstrumentor" else module.__name__
-        spec = runtime.Spec("google-genai", where, cls, ("google.genai",), (), ())
+        where = module.__name__ if cls in ("GoogleLikeInstrumentor", "FailingInstrumentor") else framework.__name__
+        spec = runtime.Spec(name, where, cls, ("google.genai",), (), ())
         handler.apply(spec, None)
         return handler
 
@@ -268,6 +286,26 @@ def test_a_web_framework_instrumentation_is_given_no_logger_provider(applied):
     applied("FrameworkInstrumentor")
     (kwargs,) = FrameworkInstrumentor.seen
     assert set(kwargs) == {"tracer_provider", "skip_dep_check"}
+
+
+def test_fastapi_s_middleware_leaves_out_the_spans_of_a_request_s_receive_and_send_events(applied):
+    # Without the option every request has an `http receive` and two `http send` spans beside its server span.
+    applied("FrameworkInstrumentor", name="fastapi")
+    (kwargs,) = FrameworkInstrumentor.seen
+    assert kwargs["exclude_spans"] == ["receive", "send"]
+    assert set(kwargs) == {"tracer_provider", "skip_dep_check", "exclude_spans"}
+
+
+def test_starlette_takes_no_such_option_so_the_middleware_it_adds_leaves_them_out(applied):
+    import sys
+
+    applied("StarletteLikeInstrumentor", name="starlette")
+    (kwargs,) = StarletteLikeInstrumentor.seen
+    assert set(kwargs) == {"tracer_provider", "skip_dep_check"}
+    middleware = sys.modules["fake_framework_instrumentation"].OpenTelemetryMiddleware
+    assert issubclass(middleware, AsgiMiddleware)
+    assert middleware("app", excluded_urls=None, tracer="tracer").exclude_spans == ["receive", "send"]
+    assert middleware("app", exclude_spans=["send"]).exclude_spans == ["send"]  # what a caller names stays
 
 
 def test_the_genai_instrumentations_of_the_payload_are_the_ones_given_a_logger_provider():

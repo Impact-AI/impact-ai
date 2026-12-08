@@ -103,18 +103,17 @@ def test_the_snapshot_holds_names_and_executables_never_values(world, snapshot):
     assert {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "STUB_URL"} <= set(container["envNames"])
     assert {"envName": "ANTHROPIC_API_KEY", "secret": "llm-keys", "key": "anthropic"} in container["secretRefs"]
     assert {"kind": "Secret", "name": "openai-credentials"} in container["envFrom"]
-    # Annotations only from the allowlist: the last-applied-configuration annotation (which holds the manifest and
-    # the planted values) is not among them.
-    allowed = (
-        "instrumentation.opentelemetry.io/",
-        "impact.ai/",
-        "admission.datadoghq.com/",
-        "cloudwatch.aws.amazon.com/",
-    )
-    assert all(
-        key.startswith(allowed) or key.endswith("dynatrace.com") or "dynatrace.com/" in key
-        for key in assistant["annotations"]
-    )
+    # Annotations only from the allowlist, by the domain before the key's slash as the reporter reads it
+    # (IsAllowedAnnotation in reporter/internal/kube/types.go): the last-applied-configuration annotation (which holds
+    # the manifest and the planted values) is not among them.
+    allowed = {"instrumentation.opentelemetry.io", "impact.ai", "admission.datadoghq.com", "cloudwatch.aws.amazon.com"}
+
+    def allowlisted(key: str) -> bool:
+        domain, slash, name = key.partition("/")
+        dynatrace = domain == "dynatrace.com" or domain.endswith(".dynatrace.com")  # Dynatrace uses subdomains
+        return bool(slash and name) and (domain in allowed or dynatrace)
+
+    assert all(allowlisted(key) for key in assistant["annotations"]), sorted(assistant["annotations"])
     assert "kubectl.kubernetes.io/last-applied-configuration" not in json.dumps(snapshot)
 
 

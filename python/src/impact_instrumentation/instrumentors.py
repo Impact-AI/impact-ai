@@ -13,6 +13,9 @@ qualification.
 An application that made its own choice keeps it: a call that finds the library's telemetry already switched on, or
 explicitly off, does nothing. A failure never reaches the application (runtime.Hooks catches it).
 
+CrewAI has neither an upstream package the kit ships nor tracing of its own: the kit traces its steps itself, in
+crewai_steps.py, which the registry below names too.
+
 A library that makes its spans with the global OpenTelemetry tracer (Google ADK, Microsoft Agent Framework, Semantic
 Kernel, AutoGen, Azure's AI packages, MCP's SDK from 2.0) takes no provider at all. Its instrumentor sets `GLOBAL`:
 runtime.Hooks then registers the package's provider globally for the workload, behind a stand-in that gives way to a
@@ -60,6 +63,11 @@ REGISTRY = (
     ),
     ("autogen", __name__, "AutoGenInstrumentor", (("autogen-core", ">=0.6.2"),), ()),
     ("semantic_kernel", __name__, "SemanticKernelInstrumentor", (("semantic-kernel", ">=1.47"),), ()),
+    # CrewAI's crew, agent and tool steps, which the kit traces itself (crewai_steps.py). From 1.15.21: the releases
+    # before it pin an OpenTelemetry (1.34 to 1.42) whose OTLP exporter imports a name the payload's newer API no longer
+    # has, so the application does not start (the matrix measured 1.10.1, 1.14.7 and 1.15.0 failing and 1.15.21,
+    # 1.15.29 and 1.15.45 passing).
+    ("crewai", "impact_instrumentation.crewai_steps", "CrewAIInstrumentor", (("crewai", ">=1.15.21"),), ()),
 )
 
 

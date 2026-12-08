@@ -1,6 +1,7 @@
-# .github/workflows/ci.yml of the kit (the code owner's file). Every job finishes in under ten minutes. A change runs the
-# parts of `make ci`; the end-to-end suite runs once a day and at a release. The first job, `changes`, runs
-# scripts/ci_jobs.py (`make ci-jobs` shows its answer on a workstation) and the others read its answer:
+# .github/workflows/ci.yml of the kit (the code owner's file). The jobs that build and test have no time limit of their
+# own: they run as long as their work takes. A change runs the parts of `make ci`; the end-to-end suite runs once a day
+# and at a release. The first job, `changes`, runs scripts/ci_jobs.py (`make ci-jobs` shows its answer on a
+# workstation) and the others read its answer:
 #
 #   test        `make ci` in its six parts, a job each: test (checks), test (python), test (nodejs),
 #               test (nodejs-libraries), test (java), test (dotnet), 4 to 9 minutes. Every pull request, a draft too,
@@ -32,6 +33,13 @@
 # passed), so that a branch ruleset can require these two names. A job added here needs `needs: changes` and an output
 # of scripts/ci_jobs.py in its `if`: without one it would run for every pull request, in the daily run and at a
 # release. The actions are pinned by commit; Dependabot moves the pins and their comments.
+#
+# Where the jobs run: while the repository variable CI_RUNNER is `aws`, the jobs that build and test run on RunsOn
+# machines in the maintainers' AWS account, a machine each: 2 vCPU and 8 GiB, RunsOn's Ubuntu 26.04 runner image (the
+# release ubuntu-latest runs), 80 GB of disk, Spot capacity when AWS has it and on-demand otherwise. Without the
+# variable, as in the public repository, they run on ubuntu-latest. What measures overhead stays on ubuntu-latest,
+# where its budgets are set: `overhead`, and test (python) and test (nodejs), which end with the overhead canary. So do
+# `changes` and the two jobs that report a failed part.
 name: ci
 on:
   pull_request:
@@ -85,8 +93,8 @@ jobs:
     name: test (${{ matrix.part }})
     needs: changes
     if: ${{ needs.changes.outputs.test != '[]' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
+    # test (python) and test (nodejs) end with the overhead canary (Makefile), so they stay on ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'aws' && !contains(fromJSON('["python", "nodejs"]'), matrix.part) && format('runs-on={0}-test-{1}/cpu=2/family=m7i+m7a/image=ubuntu26-full-x64/volume=80gb', github.run_id, strategy.job-index) || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -114,8 +122,7 @@ jobs:
     name: e2e (images)
     needs: changes
     if: ${{ needs.changes.outputs.images == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
+    runs-on: ${{ vars.CI_RUNNER == 'aws' && format('runs-on={0}-images/cpu=2/family=m7i+m7a/image=ubuntu26-full-x64/volume=80gb', github.run_id) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,8 +142,7 @@ jobs:
     name: e2e (kind ${{ matrix.shard }})
     needs: [changes, e2e-images]
     if: ${{ needs.changes.outputs.kind != '[]' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
+    runs-on: ${{ vars.CI_RUNNER == 'aws' && format('runs-on={0}-kind-{1}/cpu=2/family=m7i+m7a/image=ubuntu26-full-x64/volume=80gb', github.run_id, strategy.job-index) || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -159,8 +165,7 @@ jobs:
     name: e2e (${{ matrix.part }})
     needs: changes
     if: ${{ needs.changes.outputs.containers != '[]' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
+    runs-on: ${{ vars.CI_RUNNER == 'aws' && format('runs-on={0}-part-{1}/cpu=2/family=m7i+m7a/image=ubuntu26-full-x64/volume=80gb', github.run_id, strategy.job-index) || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -179,8 +184,7 @@ jobs:
     name: e2e (cells ${{ matrix.shard }})
     needs: changes
     if: ${{ needs.changes.outputs.cells != '[]' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
+    runs-on: ${{ vars.CI_RUNNER == 'aws' && format('runs-on={0}-cells-{1}/cpu=2/family=m7i+m7a/image=ubuntu26-full-x64/volume=80gb', github.run_id, strategy.job-index) || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -208,8 +212,7 @@ jobs:
     name: e2e-oldest (kind ${{ matrix.shard }})
     needs: [changes, e2e-images]
     if: ${{ needs.changes.outputs.oldest != '[]' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
+    runs-on: ${{ vars.CI_RUNNER == 'aws' && format('runs-on={0}-oldest-{1}/cpu=2/family=m7i+m7a/image=ubuntu26-full-x64/volume=80gb', github.run_id, strategy.job-index) || 'ubuntu-latest' }}
     env:
       # kind v0.33's node image for Kubernetes 1.27, the oldest version the chart supports (kubeVersion in Chart.yaml).
       E2E_NODE_IMAGE: docker.io/kindest/node:v1.27.16@sha256:2d21a61643eafc439905e18705b8186f3296384750a835ad7a005dceb9546d20
@@ -235,8 +238,7 @@ jobs:
     name: e2e-newest (kind ${{ matrix.shard }})
     needs: [changes, e2e-images]
     if: ${{ needs.changes.outputs.oldest != '[]' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
+    runs-on: ${{ vars.CI_RUNNER == 'aws' && format('runs-on={0}-newest-{1}/cpu=2/family=m7i+m7a/image=ubuntu26-full-x64/volume=80gb', github.run_id, strategy.job-index) || 'ubuntu-latest' }}
     env:
       # kind v0.33's node image for Kubernetes 1.37, its default (https://github.com/kubernetes-sigs/kind/releases/tag/v0.33.0).
       E2E_NODE_IMAGE: docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5

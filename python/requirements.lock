@@ -1,15 +1,6 @@
 asgiref==3.13.0 \
     --hash=sha256:034cc8cbf72d00553b4be256703ac545120b4e50af13b49dec99da899aeeecb4 \
     --hash=sha256:f9596a2434512686473d50f96ff6207fbba49ae1a785dfac614df4aeb085674d
-openinference-instrumentation==0.1.83 \
-    --hash=sha256:b7d63f0ae1aafd49cf03a69231a42d267d80d01d0cabbffcf6906990115d0367 \
-    --hash=sha256:d596516d8067bccf63f38a46647487b78c600f64aab95ad7c9259c79cd724733
-openinference-instrumentation-crewai==1.1.30 \
-    --hash=sha256:6f0de10076c3fb1ca40a7836921a2a3eedf5eca490e73cc6e261957d845892d5 \
-    --hash=sha256:c66bffa25cb599b778dffcbb37c453341ccd47020a1c0b1d170940c2874b40c1
-openinference-semantic-conventions==0.1.47 \
-    --hash=sha256:9278e6cbd93ef1d0faa80298ceedd59cd88133c1b8a1a5e2747dc7927eec295a \
-    --hash=sha256:ae3ab8af07f61dc17da1a396a56e63b5d931386778f767818ab6a57d004fbf46
 opentelemetry-api==1.45.2 \
     --hash=sha256:2cbd737377e710ee740d261c94e93fa0f08e6d037c18f17513cc0a2d94479a34 \
     --hash=sha256:d7b0008e21e5fd61cbe7a7f34ca3b6905a78ab677d9bc395e299359c75cda6b4

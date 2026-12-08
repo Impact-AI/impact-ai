@@ -59,13 +59,6 @@ MODULES = {
     "azure-ai-projects": "azure.ai.projects",
 }
 
-# A floor the kit sets above the one an instrumentation's package names, where the cells below it fail:
-# instrumentation name -> (library, specifier). CrewAI before 1.15.21 pins an OpenTelemetry (1.34 to 1.42) whose OTLP
-# exporter imports a name the payload's newer API no longer has, so the application does not start (the matrix
-# measured 1.10.1, 1.14.7 and 1.15.0 failing and 1.15.21, 1.15.29 and 1.15.45 passing); the cell of the series starts
-# at the floor.
-FLOORS = {"crewai": ("crewai", ">=1.15.21")}
-
 # Libraries that also arm an instrumentation, beside those of its own `instruments` extra. The LangChain
 # instrumentation listens to langchain-core's callbacks, and a LangGraph application often has langchain-core (and
 # langchain-openai) but not langchain. The floor is the langchain-core that langchain 0.3.22, the instrumentation's own
@@ -86,6 +79,17 @@ OWNED = "owned by another tracer: the application has its own OpenTelemetry trac
 # they are given one: a web framework's instrumentation passes on what it is given, and FastAPI's fails on a keyword it
 # does not know when the application makes its app.
 GENAI_UTILITY = ("opentelemetry.instrumentation.genai.", "opentelemetry.instrumentation.google_genai")
+
+# The ASGI middleware's own spans of a request's events, `http receive` and `http send` (three for a plain request,
+# more for a streamed one, one per message of a WebSocket connection): each costs CPU on every request. The request's
+# server span keeps the status and the headers the capture settings name; what they add is a record of each event:
+# when a request's body arrived and its response started, each chunk of a streamed response, each message of a
+# WebSocket connection, a client that left in the middle (`http.disconnect`), and a response's trailers, which follow
+# the server span's end once they are left out.
+# The middleware leaves them out with `exclude_spans`. FastAPI's instrumentation passes the option on to it;
+# Starlette's takes no such option (0.66b2, and 0.67b1 still), so it is given a middleware that leaves them out
+# (asgi_without_events).
+ASGI_EXCLUDED_SPANS = ("receive", "send")
 
 
 def registry():
@@ -109,8 +113,6 @@ def plan(*, scan, environ: Mapping[str, str]) -> list[Spec]:
     for name, module, cls, required, any_of in registry():
         if "*" in disabled or name in disabled:
             continue
-        if name in FLOORS:
-            required = tuple((lib, FLOORS[name][1] if lib == FLOORS[name][0] else spec) for lib, spec in required)
         if name in ALTERNATIVES:
             required, any_of = (), (*required, *any_of, *ALTERNATIVES[name])
         found_required = [(lib, spec, scan.dists.get(normalize(lib))) for lib, spec in required]
@@ -282,7 +284,8 @@ class Hooks:
                     return
                 saved = {name: os.environ.get(name) for name in RESTORED_ENVIRONMENT}
                 try:
-                    instrumentor = getattr(importlib.import_module(spec.module), spec.cls)
+                    module = importlib.import_module(spec.module)
+                    instrumentor = getattr(module, spec.cls)
                     if getattr(instrumentor, "GLOBAL", False) and not self._register_global(spec, provider):
                         return
                     options = {"tracer_provider": provider, "skip_dep_check": True}
@@ -290,6 +293,10 @@ class Hooks:
                         # The package sends no logs: a GenAI instrumentation's log events go nowhere, never to a logger
                         # provider the application set globally for its own.
                         options["logger_provider"] = _no_logs()
+                    if spec.name == "fastapi":
+                        options["exclude_spans"] = list(ASGI_EXCLUDED_SPANS)
+                    elif spec.name == "starlette":
+                        asgi_without_events(module)
                     instrumentor().instrument(**options)
                 except Exception as exc:  # noqa: BLE001 - one broken instrumentor must not stop the others
                     log.warning("could not instrument %s: %s: %s", spec.name, type(exc).__name__, exc)
@@ -327,6 +334,20 @@ def _no_logs():
     from opentelemetry._logs import NoOpLoggerProvider
 
     return NoOpLoggerProvider()
+
+
+def asgi_without_events(module) -> None:
+    """Give an instrumentation that adds the ASGI middleware without `exclude_spans` (Starlette's) a middleware that
+    leaves out the spans of a request's events unless it is told which to keep: the instrumentation looks the middleware
+    up by its name in its own module whenever the application makes an app."""
+    base = module.OpenTelemetryMiddleware
+
+    class OpenTelemetryMiddleware(base):
+        def __init__(self, app, *args, exclude_spans=None, **kwargs):
+            excluded = list(ASGI_EXCLUDED_SPANS) if exclude_spans is None else exclude_spans
+            super().__init__(app, *args, exclude_spans=excluded, **kwargs)
+
+    module.OpenTelemetryMiddleware = OpenTelemetryMiddleware
 
 
 def _restore(saved: Mapping[str, str | None]) -> None:

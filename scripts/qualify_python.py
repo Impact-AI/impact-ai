@@ -60,8 +60,6 @@ NEWEST_THROUGH = {"botocore": "boto3"}
 # Bedrock package its own switch, which is on unless the workload asks for no content.
 GENAI = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY"
 TRACELOOP = "TRACELOOP_TRACE_CONTENT=true"
-# OpenInference's packages hide content with OPENINFERENCE_HIDE_INPUTS and _OUTPUTS, both off by default.
-OPENINFERENCE = "OPENINFERENCE_HIDE_INPUTS=false"
 
 Variant = namedtuple(
     "Variant",
@@ -113,11 +111,11 @@ VARIANTS = {
     "llama-index-core-0.14": Variant(
         "llama-index-core", "llama-index", "app_llama_index", ("/agent/llama-index",), 2, True, GENAI
     ),
-    # CrewAI: OpenInference's package traces the crew, agent, task and tool steps; the model calls are the OpenAI SDK's
-    # spans. CrewAI (and the package) refuse Python 3.14, so the library has cells on 3.11 to 3.13 and a workload on
-    # 3.14 reads "Impact AI traces crewai on Python 3.11 to 3.13; this workload runs 3.14".
+    # CrewAI: the kit traces the crew, agent and tool steps itself; the model calls are the OpenAI SDK's spans. CrewAI
+    # refuses Python 3.14, so the library has cells on 3.11 to 3.13 and a workload on 3.14 reads "Impact AI traces
+    # crewai on Python 3.11 to 3.13; this workload runs 3.14".
     "crewai-1": Variant(
-        "crewai", "crewai", "app_crewai", ("/agent/crewai",), 2, True, OPENINFERENCE, pythons=("3.11", "3.12", "3.13")
+        "crewai", "crewai", "app_crewai", ("/agent/crewai",), 2, True, GENAI, pythons=("3.11", "3.12", "3.13")
     ),
     # Pydantic AI: the package makes the library's one documented call, `Agent.instrument_all()`, when it is imported.
     "pydantic-ai-slim-2": Variant(
@@ -244,7 +242,6 @@ INSTRUMENTATIONS = {
     "opentelemetry-instrumentation-google-genai": ("google-genai",),
     "opentelemetry-instrumentation-genai-agno": ("agno",),
     "opentelemetry-instrumentation-genai-llama-index": ("llama-index-core",),
-    "openinference-instrumentation-crewai": ("crewai",),
 }
 # Files every cell runs on: the package, the payload's build, the mock providers, the fixtures' image and the matrix.
 EVERY_CELL = (

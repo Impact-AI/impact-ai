@@ -39,7 +39,7 @@ def test_the_injected_workload_is_within_the_budget(combo):
     attempts, records, rounds_of, machine = [], [], [], {}
     while True:
         rounds, machine = harness.measure(combo, ROUNDS)
-        verdict = gate.judge(rounds, combo.runtime, combo.library)
+        verdict = gate.judge(rounds, combo.runtime)
         attempts.append(verdict)
         rounds_of.append(rounds)
         records.append(gate.as_record(rounds, verdict))

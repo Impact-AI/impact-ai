@@ -125,7 +125,8 @@ def test_the_same_package_in_the_app_environment_is_a_finding(tmp_path):
 
 
 def test_a_crewai_app_with_openinferences_own_instrumentation_keeps_it_the_kit_stands_down(tmp_path):
-    # The kit ships the same package for CrewAI (OpenInference's); the application's own copy is its own tracer.
+    # An OpenInference package in the payload (the kit shipped CrewAI's until it traced CrewAI itself) is the kit's
+    # own; the application's own copy is its own tracer.
     payload = site(tmp_path, "payload", "openinference_instrumentation_crewai-1.1.30")
     app = site(tmp_path, "app", "crewai-1.15.45", "openinference_instrumentation_crewai-1.1.28")
     assert find(tmp_path, payload, app, own=(payload,)) == [

@@ -42,7 +42,7 @@ PROMPT, ANSWER = "What is the weather in Paris?", "Hello from the stub."
 # The operations of a model call, as the instrumentations name them. Azure's agent service makes the model call on its
 # side: the run the client starts, and polls until it completes, is the call, with the model and the usage of the run.
 MODEL_CALLS = {"chat", "generate_content", "text_completion", "start_thread_run"}
-# OpenInference's packages (CrewAI's) name a span's kind: LLM, AGENT, TOOL, CHAIN. Their model calls carry llm.*.
+# OpenInference's packages name a span's kind: LLM, AGENT, TOOL, CHAIN. Their model calls carry llm.*.
 KIND = "openinference.span.kind"
 WRITE_TO = os.environ.get("QUALIFY_DIR")
 # The weekly run: each library's newest series, on its fixture with its libraries upgraded to their newest releases

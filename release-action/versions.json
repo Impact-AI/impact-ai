@@ -1,6 +1,6 @@
 {
   "format": "impact-release-action-versions/v1",
-  "latest": "v1.2.0",
+  "latest": "v1.3.0",
   "versions": [
     {
       "version": "v1.0.0",
@@ -19,6 +19,12 @@
       "date": "2026-12-06",
       "security": false,
       "summary": "Reads impact.ai's trace endpoint as IMPACT_ENDPOINT and the fallback key as IMPACT_API_KEY, the names the Impact SDK reads. The earlier names and the product-key input are still read until the kit's 1.0.0; a job with id-token: write needs no key."
+    },
+    {
+      "version": "v1.3.0",
+      "date": "2026-12-07",
+      "security": false,
+      "summary": "Plays a kept check that is a conversation: the customer's first message and up to two more, each sent after the agent answered the one before, on your own model. Only its outcome and how many messages were sent reach impact.ai, which judges it; with 1.2.0 such a check is not judged."
     }
   ]
 }

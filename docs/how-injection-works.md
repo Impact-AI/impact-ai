@@ -102,7 +102,12 @@ its own OpenTelemetry pipeline) the package **stands down** at process start: [c
 
 Otherwise, in a covered Python process the package starts with the process, imports nothing until the application
 imports OpenAI, Anthropic, boto3 or a web framework, and exports on a thread of its own to the gateway, dropping spans
-when the gateway or ingest is unreachable. The Node.js package is a preload that starts with the process and never
+when the gateway or ingest is unreachable. A request to a FastAPI or Starlette application is its server span, without
+the ASGI middleware's spans of the request's `http receive` and `http send` events, which would cost CPU on every
+request: the server span keeps the status and the headers the capture settings name, and what is not sent is a span for
+each event (when a request's body arrived and its response started, each chunk of a streamed response, each message of a
+WebSocket connection, which is one server span, a client that left in the middle, and a response's trailers, which follow
+its server span's end). The Node.js package is a preload that starts with the process and never
 throws: every failure is caught and reported in the setup span.
 
 ### Model calls
@@ -127,14 +132,17 @@ token counts only when the request asks OpenAI for them (`stream_options` `inclu
 not ask unless the application sets it, so its model-call spans then have no tokens. Pydantic AI traces
 itself: when the application imports it, the package makes its one documented call, `Agent.instrument_all()`, with the
 kit's tracer provider, once. An application that already set a default of its own, or passes `instrument=False`, keeps
-that choice, and `include_content` follows the content setting. CrewAI is traced by OpenInference's package: the crew, each
-agent's task and each tool call are steps (OpenInference's `AGENT`, `TOOL` and `CHAIN` span kinds, with their input and
-output), and each model call is the OpenAI SDK's `chat` span under them. Its content follows the content setting too:
-`NO_CONTENT` sets OpenInference's `OPENINFERENCE_HIDE_INPUTS` and `OPENINFERENCE_HIDE_OUTPUTS` to `true`, unless the
-workload set them, and the package sends the crew, agent and tool spans with their names, ids and nothing else (CrewAI
-also writes a crew's inputs, its tasks' descriptions and a memory's values on attributes and events that switch does not
-reach). CrewAI refuses Python 3.14, so a workload on 3.14 starts as it would without the kit for CrewAI, and
-CrewAI's own usage telemetry stays as the workload has it. It is traced from 1.15.21: the releases before it pin an
+that choice, and `include_content` follows the content setting. CrewAI is traced by the package itself, in OpenTelemetry's
+GenAI conventions as the other agent frameworks are: a crew's kickoff is an `invoke_workflow` step named after the crew,
+each task an agent works on (a coworker's delegated task too) an `invoke_agent` step named after the agent's role as it is
+written, before CrewAI fills in the kickoff's inputs (`gen_ai.agent.name`; a crew copied after such a kickoff keeps only
+the role as filled in), each tool run an `execute_tool` step with its arguments and result, and each model call is the OpenAI SDK's `chat` span under its agent. A span's name is never a run's:
+the crew's id is the attribute `crewai.crew.id`. The content setting decides an agent's task and answer
+(`gen_ai.input.messages` and `gen_ai.output.messages` on its step) and a tool's arguments and result as it decides a model
+call's prompt and answer; nothing of a crew's own input and output is sent, its agents' steps carry it. A flow and an
+agent run on its own (`Agent.kickoff`) are no steps of their own: their model calls and
+tool runs are traced. CrewAI refuses Python 3.14, so a workload on 3.14 starts as it would without the kit for CrewAI,
+and CrewAI's own usage telemetry stays as the workload has it. It is traced from 1.15.21: the releases before it pin an
 OpenTelemetry (1.34 to 1.42) whose OTLP exporter does not import beside the payload's newer OpenTelemetry API, so such a
 workload does not start with the kit (the cells measured 1.10.1, 1.14.7 and 1.15.0 failing). Tested against a mock OpenAI API.
 

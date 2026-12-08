@@ -174,6 +174,13 @@ export function caseSpan(
       ["impact.check.outcome", result.state],
       ["impact.check.reason", result.reason ?? undefined],
       ["impact.check.answers", "sample"],
+      // Only for a conversation: how many of the customer's messages were sent and how many it holds. Counts, never text.
+      ...(result.messagesPlanned > 1
+        ? ([
+            ["impact.check.messages", String(result.messages)],
+            ["impact.check.messages_planned", String(result.messagesPlanned)],
+          ] as [string, string][])
+        : []),
     ],
     when,
     result.state === "passed",

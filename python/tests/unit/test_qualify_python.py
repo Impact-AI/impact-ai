@@ -351,7 +351,7 @@ def test_each_library_has_a_cell_at_its_newest_series_and_one_at_its_oldest():
         "google-genai": ["1", "2"],
         "agno": ["2", "3"],
         "llama-index-core": ["0.14"],  # 0.x is ranged by minor: one series, its floor (0.14.19) inside it
-        "crewai": ["1"],  # OpenInference's package supports crewai 1.10.1 and later
+        "crewai": ["1"],  # the kit traces crewai 1.15.21 and later
         "pydantic-ai-slim": ["2"],  # 1.x does not trace its agents' steps by default, so no cell of it passes
         "google-adk": ["1", "2"],  # 1.16 is the first release with agent steps of its own
         "agent-framework-core": ["1"],
@@ -414,7 +414,7 @@ def test_no_selection_is_every_cell_of_the_matrix():
 
 
 def test_crewai_has_no_cell_on_python_3_14():
-    # CrewAI and OpenInference's package for it refuse 3.14: its cells are 3.11 to 3.13, and a workload on 3.14 reads
+    # CrewAI refuses Python 3.14: its cells are 3.11 to 3.13, and a workload on 3.14 reads
     # "Impact AI traces crewai on Python 3.11 to 3.13; this workload runs 3.14" (qualification.why_not).
     assert [python for python, name in qualify.cells(["crewai"]) if name == "crewai-1"] == ["3.11", "3.12", "3.13"]
     assert qualify.cells(["crewai@3.14"]) == []
