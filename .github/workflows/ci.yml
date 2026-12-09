@@ -7,8 +7,8 @@
 #               test (nodejs-libraries), test (java), test (dotnet), 4 to 9 minutes. Every pull request, a draft too,
 #               and every push to main.
 #   e2e         `make e2e` in parts: the images the cluster runs, built once and handed on as an artifact (e2e (images),
-#               about 5 minutes); the kind suite in three shards, each on a cluster of its own (e2e (kind 1), (kind 2),
-#               (kind 3), 5 to 9 minutes); the tracer, agent framework and AI gateway container tests (e2e (python), about
+#               about 5 minutes); the kind suite in five shards, each on a cluster of its own (e2e (kind 1) to
+#               (kind 5), 5 to 9 minutes); the tracer, agent framework and AI gateway container tests (e2e (python), about
 #               7); the Node.js qualification matrix (e2e (nodejs), about 4); and the cells of the Python qualification
 #               that what changed touches, in jobs of whole fixture images (e2e (cells 1), (cells 2), ...; every cell at
 #               a release). The daily run on main; a release, whose workflow calls this one with `release: true` and
@@ -37,9 +37,11 @@
 # Where the jobs run: while the repository variable CI_RUNNER is `aws`, the jobs that build and test run on RunsOn
 # machines in the maintainers' AWS account, a machine each: 2 vCPU and 8 GiB, RunsOn's Ubuntu 26.04 runner image (the
 # release ubuntu-latest runs), 80 GB of disk, Spot capacity when AWS has it and on-demand otherwise. Without the
-# variable, as in the public repository, they run on ubuntu-latest. What measures overhead stays on ubuntu-latest,
-# where its budgets are set: `overhead`, and test (python) and test (nodejs), which end with the overhead canary. So do
-# `changes` and the two jobs that report a failed part.
+# variable, as in the public repository, they run on ubuntu-latest. `overhead` runs on 4 cores, as a release's
+# ubuntu-latest in the public repository does, so that each side of a Python, Java or .NET workload has a core of its
+# own as at a release: RunsOn's m7a, whose 4 vCPU are 4 cores, while CI_RUNNER is `aws`. test (python) and test
+# (nodejs), which end with the overhead canary, stay on ubuntu-latest, as do `changes` and the two jobs that report a
+# failed part.
 name: ci
 on:
   pull_request:
@@ -103,7 +105,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - name: A part of make ci
         run: make "ci-$PART"
         env:
@@ -127,7 +129,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - name: The images the kind cluster runs, and their archives
         run: make e2e-images
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -151,7 +153,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: kind-images
@@ -174,7 +176,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - name: The container tests of the end-to-end job
         run: make "e2e-$PART"
         env:
@@ -193,7 +195,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - name: The cells of the Python qualification this change touches
         run: make test-python-cells
         env:
@@ -224,7 +226,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: kind-images
@@ -250,7 +252,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: kind-images
@@ -264,7 +266,7 @@ jobs:
     name: overhead (${{ matrix.part }})
     needs: changes
     if: ${{ needs.changes.outputs.overhead == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'aws' && format('runs-on={0}-overhead-{1}/cpu=4/family=m7a/image=ubuntu26-full-x64/volume=80gb', github.run_id, strategy.job-index) || 'ubuntu-latest' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -274,7 +276,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - name: Overhead of one part's workloads, against the budget of their runtime
         # at a release, the images are built at the release's version, as the ones it publishes
         run: |

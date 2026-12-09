@@ -90,6 +90,7 @@ def test_the_markdown_is_a_table_with_the_budget_and_how_it_was_measured(directo
     assert "| Python 3.11, gunicorn | +0.90 ms | +22.0 MiB | +0.55 s | 0.80 s | re-run |" in text
     assert "| Budget | +1.50 ms | +40.0 MiB | +2.00 s |  |  |" in text
     assert "each pinned to a core of its own" in text and "median of the differences" in text
+    assert "A pinned workload starts as it would in a pod given one core." in text
 
 
 def test_the_markdown_says_which_workloads_were_pinned_and_why_node_js_is_left_free(directory):
@@ -132,6 +133,7 @@ def test_a_report_of_workloads_that_were_not_pinned_says_nothing_about_pinning(d
         path.write_text(json.dumps(data))
     text = overhead_report.render(overhead_report.summarize(overhead_report.load(directory), "0.3.0"))
     assert "pinned to a core" not in text and "side by side." in text
+    assert "one core" not in text
 
 
 def test_a_report_over_the_budget_says_so_and_the_command_fails(directory, capsys):
@@ -257,7 +259,7 @@ def test_a_jvm_and_a_dotnet_workload_are_judged_and_reported_by_the_budget_of_th
     for rec, budget in (
         (
             record("java", "21", "httpserver", 0.8, 55.0, 2.8),
-            {"cpu_ms_per_call": 3.0, "memory_mib": 160.0, "start_s": 5.0},
+            {"cpu_ms_per_call": 3.0, "memory_mib": 160.0, "start_s": 7.0},
         ),
         (record("dotnet", "10.0", "aspnetcore", 0.5, 31.0, 0.9), {"memory_mib": 64.0, "start_s": 2.0}),
     ):
@@ -268,14 +270,14 @@ def test_a_jvm_and_a_dotnet_workload_are_judged_and_reported_by_the_budget_of_th
     assert summary["budget"] == {"cpuMsPerCall": 1.5, "memoryMiB": 40.0, "startSeconds": 2.0}
     assert summary["budgets"] == {
         "dotnet": {"cpuMsPerCall": 1.5, "memoryMiB": 64.0, "startSeconds": 2.0},
-        "java": {"cpuMsPerCall": 3.0, "memoryMiB": 160.0, "startSeconds": 5.0},
+        "java": {"cpuMsPerCall": 3.0, "memoryMiB": 160.0, "startSeconds": 7.0},
     }
     text = overhead_report.render(summary)
     assert "| Java 21, the JDK's HTTP server, calling the OpenAI Java SDK | +0.80 ms | +55.0 MiB | +2.80 s |" in text
     assert "| .NET 10.0, ASP.NET Core, calling Microsoft.Extensions.AI |" in text
-    assert "| Budget, Java | +3.00 ms | +160.0 MiB | +5.00 s |" in text
+    assert "| Budget, Java | +3.00 ms | +160.0 MiB | +7.00 s |" in text
     assert "| Budget, .NET | +1.50 ms | +64.0 MiB | +2.00 s |" in text
-    assert "for Java it is +3 ms of CPU per model call, +160 MiB and +5 s" in text
+    assert "for Java it is +3 ms of CPU per model call, +160 MiB and +7 s" in text
     assert "for .NET it is +64 MiB and +2 s" in text
     assert "| Worst, Java | +0.80 ms | +55.0 MiB | +2.80 s |" in text and "Worst of these" not in text
     # a release without them says nothing of them

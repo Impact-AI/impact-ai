@@ -11,7 +11,7 @@
 # Nothing is executed for the target architecture, and no package script runs at all: the tree is installed from the
 # lock file, where every tarball has its integrity hash, and its packages are plain JavaScript, so one build serves both
 # architectures and multi-architecture builds need no emulation.
-FROM --platform=$BUILDPLATFORM docker.io/library/node:22-slim@sha256:5ec23b7c622b00547753bc6ffd78085dd868a68aeb41c8e0a1418f033e13d96d AS payload
+FROM --platform=$BUILDPLATFORM docker.io/library/node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS payload
 ARG VERSION=0.0.0+dev
 WORKDIR /build
 COPY shims ./shims

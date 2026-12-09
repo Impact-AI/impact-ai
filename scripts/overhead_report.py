@@ -134,6 +134,7 @@ def render(summary: dict) -> str:
     for runtime, own in summary.get("budgets", {}).items():
         rows.append(row(f"Budget, {NAMES[runtime]}", own["cpuMsPerCall"], own["memoryMiB"], own["startSeconds"]))
     pinned, free = (" and ".join(NAMES[r] for r in method[key]) for key in ("pinnedRuntimes", "unpinnedRuntimes"))
+    one_core = " A pinned workload starts as it would in a pod given one core." if method["pinnedRuntimes"] else ""
     if not free:
         pinned = ", each pinned to a core of its own"
     elif pinned:
@@ -175,7 +176,7 @@ def render(summary: dict) -> str:
         + "\n\n## How it is measured\n\n"
         "Each workload is a small web service that calls a model provider (a mock) on every request. In each of "
         f"{method['rounds']} rounds the service without injection and the same service with the payload injected run "
-        f"side by side{pinned}. After {method['warmup']} warm-up calls"
+        f"side by side{pinned}.{one_core} After {method['warmup']} warm-up calls"
         + (
             f" ({method['jitWarmup']} for a Java or .NET workload, whose JIT compiler is still compiling what it runs "
             "after fewer)"

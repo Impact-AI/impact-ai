@@ -104,12 +104,23 @@ def marks(capsys) -> str:
     return text
 
 
+def shop_workloads(snapshot: dict) -> set[str]:
+    return {w["name"] for w in snapshot["workloads"] if w["namespace"] == "shop"}
+
+
 def test_the_reporter_says_the_kit_copies_and_reports_exporter_settings_by_source(copying):
-    snapshot = wait_until(
-        lambda: [s for s in copying.mock.inventories() if s["reporter"].get("capabilities")][-1:],
-        timeout=120,
-        message="a snapshot with the kit's capabilities",
-    )[0]
+    # The reporter can send a snapshot with its capabilities before it has seen the workloads the fixture deploys
+    # after the upgrade, so the check waits for one that lists both tracers.
+    def reported() -> list[dict]:
+        found = [s for s in copying.mock.inventories() if s["reporter"].get("capabilities")]
+        return [s for s in found if {"own-otel", "legacy-tracer"} <= shop_workloads(s)][-1:]
+
+    def missing() -> str:
+        found = [s for s in copying.mock.inventories() if s["reporter"].get("capabilities")]
+        listed = sorted(shop_workloads(found[-1])) if found else None
+        return f"a snapshot with the kit's capabilities that lists own-otel and legacy-tracer; the last lists {listed}"
+
+    snapshot = wait_until(reported, timeout=120, message=missing)[0]
     assert {"copy", "relay"} <= set(snapshot["reporter"]["capabilities"]["modes"])
     assert "impact.cover.v2" in snapshot["reporter"]["capabilities"]["coverSchemas"]
     workloads = {w["name"]: w for w in snapshot["workloads"] if w["namespace"] == "shop"}

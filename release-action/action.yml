@@ -98,7 +98,7 @@ runs:
         case "$ENVIRONMENT" in development | production) ;; *) echo "::error::environment must be development or production"; exit 1 ;; esac
         case "$MODE" in prepare | deploy | reconcile | finish) ;; *) echo "::error::mode must be prepare, deploy, reconcile or finish"; exit 1 ;; esac
         case "$KIND" in agent) ;; application) case "$MODE" in prepare | finish) ;; *) echo "::error::kind application runs mode prepare or finish: the workflow deploys"; exit 1 ;; esac ;; *) echo "::error::kind must be agent or application"; exit 1 ;; esac
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       if: inputs.mode != 'finish' || inputs.kind == 'application'
       with:
         node-version: 26.10.0
@@ -142,7 +142,7 @@ runs:
     - name: Recover the preceding attempt phase
       if: inputs.mode == 'prepare' && github.run_attempt > 1 && inputs.kind == 'agent'
       continue-on-error: true
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: azure-${{ inputs.environment }}-attempt-${{ steps.attempt.outputs.previous }}
         path: previous-phase
@@ -175,7 +175,7 @@ runs:
       run: node "$ACTION_PATH/scripts/check-run.ts"
     - name: Download the bundle the pin names
       if: inputs.mode == 'prepare' && inputs.environment == 'production' && inputs.kind == 'agent'
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: ${{ steps.pin.outputs.action == 'deploy' && 'azure-development-bundle' || 'azure-production-bundle' }}
         path: bundle
@@ -283,7 +283,7 @@ runs:
         cp -R bundle/agent out/agent
     - name: Retain the verified source bundle for explicit promotion
       if: inputs.mode == 'deploy' || inputs.mode == 'reconcile'
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: azure-${{ inputs.environment }}-bundle
         path: out/
@@ -298,7 +298,7 @@ runs:
       run: node "$ACTION_PATH/scripts/confirm-release.ts"
     - name: Retain content-free attempt phase and check evidence
       if: always() && inputs.mode == 'finish' && inputs.kind == 'agent'
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: azure-${{ inputs.environment }}-attempt-${{ github.run_attempt }}
         path: |
