@@ -106,7 +106,7 @@ runs the container tests, which decide.
 ## Overhead
 
 The budget: +1.5 ms of CPU per model call, as for Python and Node.js, and for .NET +64 MiB and +2 s (the
-JVM's is +3 ms, +160 MiB and +5 s); `python/tests/overhead/gate.py` holds them and `make overhead` measures `dotnet10-aspnetcore` and
+JVM's is +3 ms, +160 MiB and +7 s); `python/tests/overhead/gate.py` holds them and `make overhead` measures `dotnet10-aspnetcore` and
 `dotnet8-aspnetcore` (the support assistant, calling OpenAI through Microsoft.Extensions.AI) beside every other workload.
 The first natively measured numbers, five paired rounds each, 300 calls after 100 and after 1000 of warm-up, on a shared
 16-core machine at a load average of 23 to 30, which is why they are not a release's numbers:

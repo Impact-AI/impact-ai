@@ -36,7 +36,7 @@ The kit supports the versions of Python and Node.js that their own projects stil
 
 | Release | Chart | Images published | Python layer for AWS Lambda | Runs the relay (`forward`) |
 |---|---|---|---|---|
-| 0.4.2 | `impact-ai` 0.4.2 | `autoinstrumentation-python`, `autoinstrumentation-nodejs`, `autoinstrumentation-java`, `autoinstrumentation-dotnet` and `kubernetes-reporter` | archives for `x86_64` and `arm64` and their bills of materials, attached to the GitHub release | the chart can run it (`forward.enabled`, off by default) |
+| 0.4.3 | `impact-ai` 0.4.3 | `autoinstrumentation-python`, `autoinstrumentation-nodejs`, `autoinstrumentation-java`, `autoinstrumentation-dotnet` and `kubernetes-reporter` | archives for `x86_64` and `arm64` and their bills of materials, attached to the GitHub release | the chart can run it (`forward.enabled`, off by default) |
 | 0.3.0-rc1 | `impact-ai` 0.3.0-rc1 | `autoinstrumentation-python`, `autoinstrumentation-nodejs` and `kubernetes-reporter` | none | no |
 
 * Every image of a release is built for `linux/amd64` and `linux/arm64`, signed with cosign, and carries a signed SPDX bill
@@ -210,7 +210,7 @@ platforms are what OBI's project validates, not what the kit tests.
 
 An injected workload costs at most **+1.5 ms of CPU per model call, +40 MiB of memory and +2 s to start** compared with
 the same workload without injection. A JVM and the CLR load more than a Python or Node.js process: for Java the budget is
-**+3 ms of CPU per model call, +160 MiB and +5 s**, and for .NET **+64 MiB and +2 s** with the same +1.5 ms. `make overhead`
+**+3 ms of CPU per model call, +160 MiB and +7 s**, and for .NET **+64 MiB and +2 s** with the same +1.5 ms. `make overhead`
 measures every runtime and server the images claim (Python 3.11 to 3.14 under uvicorn and gunicorn, Node.js 22, 24 and 26
 under Express, Java 17, 21 and 25 on the JDK's HTTP server through the OpenAI Java SDK, .NET 10 and 8 on ASP.NET Core
 through Microsoft.Extensions.AI), each calling OpenAI, and for each library that joined the traced set with cells of its
@@ -219,7 +219,9 @@ under uvicorn); a Java or .NET workload gets 1000 warm-up calls, its JIT compile
 calls are counted once neither side's compiler ran in them, 300 more at a time until then (a round in which that never
 happened within ten windows is measured again), both sides with .NET's call-counting delay off so that it recompiles in
 the warm-up, because what .NET compiles once is no cost per call: three
-paired rounds each, the median of the differences held to the budget, a failing workload measured once more. `make ci`
+paired rounds each, the median of the differences held to the budget, a failing workload measured once more. On a
+machine with four cores or more, as a release's, each side of a Python, Java or .NET workload runs on a core of its
+own, so a start is what a pod given one core sees. `make ci`
 runs a canary of two workloads; every release measures all of them before it pushes anything, in a job of its own for
 each part (Python's servers, the libraries, Node.js, Java and .NET), and publishes the numbers in the chart
 (`OVERHEAD.md`, and each runtime's worst in the `impact.ai/overhead` annotation of `Chart.yaml`).

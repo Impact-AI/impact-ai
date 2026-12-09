@@ -191,6 +191,15 @@ def test_the_release_gate_runs_only_in_the_repository_releases_are_made_in():
     assert gate == f"github.repository == '{ci_jobs.release_repository()}'"
 
 
+def test_the_overhead_job_runs_on_four_cores_so_that_each_side_has_one_as_at_a_release():
+    # The harness pins each side of a Python, Java or .NET workload to a core of its own only where there are four
+    # (python/tests/overhead/harness.py, pick_cpus), as on a release's ubuntu-latest in the public repository. On two
+    # shared cores Java 25's start read +2.4 to +4.3 s in 18 runs; on one core each the release of 0.4.2 read +4.7 to
+    # +5.7 s on Java 17 to 25 and stopped.
+    runs_on = JOBS["overhead"]["runs-on"]
+    assert "/cpu=4/family=m7a/" in runs_on and runs_on.endswith("|| 'ubuntu-latest' }}"), runs_on
+
+
 def test_the_overhead_job_measures_every_part_of_the_workloads_and_a_release_hands_their_records_on():
     sys.path.insert(0, str(ROOT / "python" / "tests" / "overhead"))
     from combos import PARTS  # noqa: PLC0415 - the test tree's own list of parts

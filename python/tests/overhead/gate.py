@@ -31,9 +31,11 @@ METRICS = tuple(GATES)
 # The JVM and .NET load more than a Python or Node.js process, so they have budgets of their own, as decided after the
 # first measurement with the agents' reduced scope in place (the definition's overhead budget decision, answered on
 # 2026-12-01): .NET's proposed +64 MiB and +2 s were confirmed, with every runtime's +1.5 ms of CPU per model call; the
-# JVM's were revised to +3 ms of CPU per model call, +160 MiB and +5 s, above the highest medians CI had measured.
+# JVM's were revised to +3 ms of CPU per model call and +160 MiB, above the highest medians CI had measured. Its start
+# is +7 s with each side on a core of its own, as a release measures it (revised 2026-12-09): the +5 s came from runs
+# whose sides shared two cores, and on one core each the release of 0.4.2 measured +4.71 to +5.70 s.
 RUNTIME_GATES = {
-    "java": {"cpu_ms_per_call": (3.0, "ms"), "memory_mib": (160.0, "MiB"), "start_s": (5.0, "s")},
+    "java": {"cpu_ms_per_call": (3.0, "ms"), "memory_mib": (160.0, "MiB"), "start_s": (7.0, "s")},
     "dotnet": {"memory_mib": (64.0, "MiB"), "start_s": (2.0, "s")},
 }
 

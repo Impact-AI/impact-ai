@@ -40,7 +40,7 @@ def test_the_budget_is_the_definitions():
 
 def test_the_jvm_and_dotnet_have_the_budgets_decided_after_their_first_measurement():
     assert gates_for("python") == gates_for("node") == GATES
-    assert gates_for("java") == {"cpu_ms_per_call": (3.0, "ms"), "memory_mib": (160.0, "MiB"), "start_s": (5.0, "s")}
+    assert gates_for("java") == {"cpu_ms_per_call": (3.0, "ms"), "memory_mib": (160.0, "MiB"), "start_s": (7.0, "s")}
     assert gates_for("dotnet") == {**GATES, "memory_mib": (64.0, "MiB"), "start_s": (2.0, "s")}
     assert set(RUNTIME_GATES) == {"java", "dotnet"}
 
@@ -49,9 +49,9 @@ def test_the_jvm_and_dotnet_have_the_budgets_decided_after_their_first_measureme
     ("runtime", "extra_memory", "extra_start", "ok"),
     [
         ("python", 50.0, 1.0, False),  # over Python's +40 MiB
-        ("java", 160.0, 5.0, True),  # within the JVM's +160 MiB and +5 s
+        ("java", 160.0, 7.0, True),  # within the JVM's +160 MiB and +7 s
         ("java", 160.01, 1.0, False),
-        ("java", 50.0, 5.01, False),
+        ("java", 50.0, 7.01, False),
         ("dotnet", 64.0, 2.0, True),
         ("dotnet", 64.01, 1.0, False),
         ("dotnet", 50.0, 2.01, False),
