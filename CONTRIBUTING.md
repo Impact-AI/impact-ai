@@ -181,7 +181,9 @@ A release starts with the tag `vX.Y.Z` in this repository; the release workflow 
 3. After the push the chart and the images are signed by digest with cosign (keyless: the workflow's own identity, no
    key to keep), each image gets a signed SPDX bill of materials, and GitHub records the build provenance of the chart
    and each image. `make verify-release VERSION=vX.Y.Z` checks a published release the way a customer does; the
-   commands are in the chart README under "Verify what you install".
+   commands are in the chart README under "Verify what you install". First it pulls the chart and each image with no
+   credentials at all, as a customer does, names each package that refuses (an owner of the organisation then sets it
+   to Public in its package settings), and prints the SHA-256 of the chart package as anyone receives it.
 
 A release is made in this repository only: `make release` refuses to run anywhere else unless `RELEASE_REHEARSAL=1` says
 that it is a rehearsal against a registry of your own. Before the release, the end-to-end suite runs on the tagged

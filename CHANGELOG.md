@@ -8,6 +8,12 @@ the [chart README](chart/impact-ai/README.md#upgrade) shows.
 
 ## [Unreleased]
 
+### Changed
+
+- `make verify-release` first pulls the chart and each image of the release with no credentials, the way a customer
+  does, names each package that refuses, and prints the SHA-256 of the chart package to pin it by. The release fails
+  when one refuses.
+
 ## [0.4.3] - 2026-12-09
 
 Zero-code tracing for AI applications now reaches beyond Kubernetes, to AWS Lambda, Amazon ECS and Fargate, and Linux
