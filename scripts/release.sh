@@ -256,7 +256,10 @@ if [ "$signing" != none ]; then
   sign_release "$PUBLISH_ROOT" "$out" "${platforms[@]}"
 
   echo "== verify the signatures the way a customer does"
-  VERIFY_GITHUB_ATTESTATION=0 REGISTRY="$REGISTRY" PUBLISH_ROOT="$PUBLISH_ROOT" VERSION="$VERSION" scripts/verify-release.sh
+  # Not yet the provenance, which the workflow records after this script, nor the pull without credentials: the
+  # workflow's own run of make verify-release checks both, and a rehearsal's registry of your own may well be private.
+  VERIFY_GITHUB_ATTESTATION=0 VERIFY_ANONYMOUS_PULL=0 REGISTRY="$REGISTRY" PUBLISH_ROOT="$PUBLISH_ROOT" VERSION="$VERSION" \
+    scripts/verify-release.sh
 else
   echo "== NOT SIGNED: ALLOW_UNSIGNED is set" >&2
 fi

@@ -55,7 +55,9 @@ pushed them.
   Dependabot alerts and security updates. CodeQL runs from its workflow, so its default setup stays off.
 * **Packages.** `ghcr.io/impact-ai/autoinstrumentation-python`, `autoinstrumentation-nodejs`,
   `autoinstrumentation-java`, `autoinstrumentation-dotnet`, `kubernetes-reporter` and `charts/impact-ai` are public and
-  linked to this repository (the images' `org.opencontainers.image.source` label and the chart's `sources`).
+  linked to this repository (the images' `org.opencontainers.image.source` label and the chart's `sources`). The
+  `publish` job fails when one of them refuses a pull without credentials, naming it: an owner sets it to Public in its
+  package settings and checks the release again (step 5).
 * **npm.** `@impactai/setup` belongs to the npm organisation `impactai`. Its trusted publisher is this repository's
   workflow `release.yml` in the environment `npm`, which only the release tags may use; it publishes with no token. An
   owner of the package set that up once with `npm trust github @impactai/setup --repo Impact-AI/impact-ai --file

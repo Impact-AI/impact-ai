@@ -5,12 +5,16 @@ the reporter); the uninstall steps in the README are the ones the script runs.""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -239,9 +243,8 @@ def test_the_readme_shows_the_commands_the_release_is_verified_with():
     assert 'cosign verify "$registry/charts/impact-ai@$digest" --certificate-identity "$identity"' in readme
     assert "Impact-AI/impact-ai/.github/workflows/release.yml" in readme
     assert 'cosign verify "$registry/autoinstrumentation-python@<digest>"' in readme
-    assert (
-        "for image in python nodejs java dotnet reporter; do" in script
-    )  # every image the chart can carry, checked if there
+    assert "kit_images=(python nodejs java dotnet reporter)" in script  # every image the chart can carry
+    assert 'for image in "${kit_images[@]}"; do' in script, "checked if there"
     assert 'published_image "$image"' in script, "and each is looked for under the name it is published under"
 
 
@@ -319,7 +322,7 @@ def test_the_compatibility_page_lists_what_the_latest_release_carries():
 def test_security_md_covers_every_image_the_release_signs_and_says_who_owns_the_others():
     security = " ".join((ROOT / "SECURITY.md").read_text().split())
     script = (ROOT / "scripts" / "verify-release.sh").read_text()
-    signed = re.search(r"for image in ([a-z ]+); do", script).group(1).split()
+    signed = re.search(r"kit_images=\(([a-z ]+)\)", script).group(1).split()
     assert signed == ["python", "nodejs", "java", "dotnet", "reporter"]
     for image in signed:
         public = bash(f"published_image {image}")
@@ -682,12 +685,39 @@ def test_the_readme_shows_the_marks_coming_off_the_pods_and_the_clean_up_the_scr
 # A release rehearsed end to end with stand-ins for the tools: docker writes the digest a push would, helm prints the
 # chart's digest and serves the values of the chart the run stamped, cosign, trivy and gh note that they were called.
 STUB = """#!/usr/bin/env python3
-import hashlib, os, sys
+import hashlib, json, os, sys
 args = sys.argv[1:]
+
+
+def empty(path):
+    try:
+        with open(path) as config:
+            return not json.load(config).get("auths")
+    except (OSError, ValueError):
+        return False
+
+
+# A call with no credentials at all, as a customer makes it: no GitHub token, and registry configurations for helm and
+# docker that hold none. It is logged with "(anonymous)" after it.
+anonymous = (
+    not (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"))
+    and empty(os.environ.get("HELM_REGISTRY_CONFIG", "/nowhere"))
+    and empty(os.path.join(os.environ.get("DOCKER_CONFIG", "/nowhere"), "config.json"))
+)
 with open(os.environ["STUB_CALLS"], "a") as log:
-    log.write(" ".join([os.path.basename(sys.argv[0]), *args]) + "\\n")
+    log.write(" ".join([os.path.basename(sys.argv[0]), *args]) + (" (anonymous)" if anonymous else "") + "\\n")
 digest = lambda name: "sha256:" + hashlib.sha256(name.encode()).hexdigest()
 tool = os.path.basename(sys.argv[0])
+# STUB_PRIVATE names the packages only the organisation can pull ("charts/impact-ai" the chart); STUB_SIGNED_OUT says
+# that this machine has no credentials for them either.
+oci = [arg for arg in args if arg.startswith("oci://")]
+if tool == "helm" and oci and "charts/" + oci[0].rsplit("/", 1)[1] in os.environ.get("STUB_PRIVATE", "").split():
+    if anonymous or os.environ.get("STUB_SIGNED_OUT"):
+        sys.exit("Error: failed to authorize: unexpected status from GET request to the token URL: 401 Unauthorized")
+if tool == "helm" and args[:1] == ["pull"] and "--destination" in args:
+    name = oci[0].rsplit("/", 1)[1] + "-" + args[args.index("--version") + 1] + ".tgz"
+    with open(os.path.join(args[args.index("--destination") + 1], name), "wb") as out:
+        out.write(CHART_PACKAGE)
 if tool == "docker" and "--metadata-file" in args:
     path = args[args.index("--metadata-file") + 1]
     with open(path, "w") as out:
@@ -719,6 +749,9 @@ if tool == "helm" and args[:1] in (["push"], ["pull"]):
 if tool == "helm" and args[:2] == ["show", "values"]:
     print(open(os.environ["STUB_VALUES"]).read())
 """
+# The bytes of the chart package the stub's `helm pull` writes.
+CHART_PACKAGE = b"the chart package\n"
+STUB = STUB.replace("CHART_PACKAGE", repr(CHART_PACKAGE))
 
 OVERHEAD_STUB = """#!/usr/bin/env bash
 mkdir -p "$2"
@@ -981,20 +1014,25 @@ def verify_values(tmp_path: Path, java: bool, dotnet: bool = False) -> Path:
     return values
 
 
-def verify_release(tmp_path: Path, values: Path, **env: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+def verify_release(tmp_path: Path, values: Path, **env: str | None) -> tuple[subprocess.CompletedProcess, list[str]]:
+    """verify-release.sh with stubs of helm, cosign and gh. The pull without credentials is left out
+    (VERIFY_ANONYMOUS_PULL=0) unless a test passes VERIFY_ANONYMOUS_PULL=None, the script's default: it has tests of its
+    own, against a registry of the test's (registry, below)."""
     tools, calls = stub_tools(tmp_path)
+    settings = {
+        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+        "VERSION": "v0.3.0",
+        "STUB_CALLS": str(calls),
+        "STUB_VALUES": str(values),
+        "VERIFY_ANONYMOUS_PULL": "0",
+        **env,
+    }
     result = subprocess.run(  # noqa: S603 - the script under test
         ["bash", str(ROOT / "scripts" / "verify-release.sh")],  # noqa: S607
         capture_output=True,
         text=True,
         check=False,
-        env={
-            "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
-            "VERSION": "v0.3.0",
-            "STUB_CALLS": str(calls),
-            "STUB_VALUES": str(values),
-            **env,
-        },
+        env={name: value for name, value in settings.items() if value is not None},
     )
     return result, calls.read_text().splitlines() if calls.exists() else []
 
@@ -1074,3 +1112,192 @@ def test_verify_release_still_requires_the_other_images(tmp_path):
     result, _ = verify_release(tmp_path, values)
     assert result.returncode == 1
     assert "the chart has no digest for nodejs" in result.stderr
+
+
+class Registry(ThreadingHTTPServer):
+    """A registry that answers as ghcr.io does: a request without a token gets a Bearer challenge, and its token service
+    gives anyone a token for a public repository and none for a private one. It keeps each request it was sent, with its
+    Authorization header, and the names of the packages that are private (the path after the owner)."""
+
+    daemon_threads = True
+    token = "for-anyone"  # noqa: S105 - what the fake registry hands out, not a credential
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), RegistryHandler)
+        self.requests: list[tuple[str, str | None]] = []
+        self.private: set[str] = set()
+
+    @property
+    def host(self) -> str:
+        return f"127.0.0.1:{self.server_address[1]}"
+
+
+class RegistryHandler(BaseHTTPRequestHandler):
+    server: Registry
+
+    def log_message(self, *_args) -> None:
+        pass
+
+    def answer(self, status: int, body: dict, **headers: str) -> None:
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        for name, value in {"Content-Type": "application/json", **headers}.items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:  # noqa: N802 - the name http.server calls
+        url = urllib.parse.urlsplit(self.path)
+        authorization = self.headers.get("Authorization")
+        self.server.requests.append((self.path, authorization))
+        if url.path == "/token":
+            scope = urllib.parse.parse_qs(url.query).get("scope", [""])[0]  # repository:<owner>/<package>:pull
+            package = scope.split(":")[1].split("/", 1)[-1] if scope.count(":") == 2 else ""
+            if authorization or not package or package in self.server.private:
+                self.answer(401, {"errors": [{"code": "UNAUTHORIZED", "message": "authentication required"}]})
+            else:
+                self.answer(200, {"token": self.server.token})
+            return
+        manifest = re.fullmatch(r"/v2/(?P<repository>.+)/manifests/(?P<reference>[^/]+)", url.path)
+        if not manifest:
+            self.answer(404, {"errors": [{"code": "NOT_FOUND"}]})
+        elif authorization == f"Bearer {self.server.token}" and manifest["repository"].split("/", 1)[-1] not in (
+            self.server.private
+        ):
+            self.answer(200, {"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json"})
+        else:
+            challenge = (
+                f'Bearer realm="http://{self.server.host}/token",service="{self.server.host}",'
+                f'scope="repository:{manifest["repository"]}:pull"'
+            )
+            self.answer(401, {"errors": [{"code": "UNAUTHORIZED"}]}, **{"WWW-Authenticate": challenge})
+
+
+@pytest.fixture
+def registry():
+    server = Registry()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def verify_as_a_customer(
+    tmp_path: Path, values: Path, registry: Registry, private: tuple[str, ...] = (), **env: str
+) -> tuple[subprocess.CompletedProcess, list[str]]:
+    """verify-release.sh with its default, the pull without credentials, against the test's registry, on a machine that
+    is signed in to it as the release workflow is after make release: helm and docker hold credentials for the registry
+    and GH_TOKEN is set. `private` names the packages only the organisation can pull."""
+    registry.private = set(private)
+    signed_in = tmp_path / "signed-in"
+    (signed_in / "docker").mkdir(parents=True)
+    auths = json.dumps({"auths": {registry.host: {"auth": "dXNlcjpwYXNzd29yZA=="}}})  # user:password
+    (signed_in / "docker" / "config.json").write_text(auths)
+    (signed_in / "registry.json").write_text(auths)
+    return verify_release(
+        tmp_path,
+        values,
+        VERIFY_ANONYMOUS_PULL=None,
+        REGISTRY=f"{registry.host}/Impact-AI/impact-ai",
+        INSECURE_REGISTRY="1",
+        GH_TOKEN="signed-in",  # noqa: S106 - a stand-in the script must not pass on
+        HELM_REGISTRY_CONFIG=str(signed_in / "registry.json"),
+        DOCKER_CONFIG=str(signed_in / "docker"),
+        STUB_PRIVATE=" ".join(private),
+        **env,
+    )
+
+
+def test_verify_release_pulls_the_chart_and_each_image_without_credentials_and_prints_the_chart_sha256(
+    tmp_path, registry
+):
+    result, calls = verify_as_a_customer(tmp_path, verify_values(tmp_path, java=True, dotnet=True), registry)
+    assert result.returncode == 0, result.stdout + result.stderr
+    root = f"{registry.host}/impact-ai"
+    anonymous = [i for i, call in enumerate(calls) if call.startswith("helm pull ") and call.endswith(" (anonymous)")]
+    signed = [i for i, call in enumerate(calls) if call.startswith("helm pull ") and not call.endswith(" (anonymous)")]
+    assert len(anonymous) == 1 and f"oci://{root}/charts/impact-ai --version 0.3.0" in calls[anonymous[0]]
+    assert anonymous[0] < signed[0] < min(i for i, call in enumerate(calls) if call.startswith("cosign ")), "first"
+    # each image the chart carries, by the digest the chart carries, with the token the registry gives anyone
+    pulled = [path for path, authorization in registry.requests if authorization == f"Bearer {registry.token}"]
+    assert pulled == [
+        f"/v2/impact-ai/{name}/manifests/{digest}"
+        for name, digest in (
+            ("autoinstrumentation-python", PYTHON),
+            ("autoinstrumentation-nodejs", NODEJS),
+            ("autoinstrumentation-java", JAVA),
+            ("autoinstrumentation-dotnet", DOTNET),
+            ("kubernetes-reporter", REPORTER),
+        )
+    ]
+    assert not [path for path, authorization in registry.requests if authorization and path.startswith("/token")]
+    for digest in (PYTHON, NODEJS, JAVA, DOTNET, REPORTER):
+        assert f"ok   {root}/" in result.stdout and f"@{digest}\n" in result.stdout
+    sha256 = hashlib.sha256(CHART_PACKAGE).hexdigest()
+    assert f"ok   SHA-256 of impact-ai-0.3.0.tgz as anyone pulls it: {sha256}" in result.stdout
+    assert "== verified v0.3.0" in result.stdout
+
+
+def test_verify_release_skips_an_image_the_release_did_not_publish_in_the_pull_without_credentials(tmp_path, registry):
+    result, _ = verify_as_a_customer(tmp_path, verify_values(tmp_path, java=False), registry)
+    assert result.returncode == 0, result.stdout + result.stderr
+    pulled = [path for path, _ in registry.requests if "/manifests/" in path]
+    assert pulled and not [path for path in pulled if "java" in path or "dotnet" in path]
+
+
+def test_verify_release_names_each_package_that_refuses_a_pull_without_credentials_and_the_fix(tmp_path, registry):
+    # The chart and the Java image are private: the machine, signed in, still reads the chart to list the images.
+    private = ("charts/impact-ai", "autoinstrumentation-java")
+    result, calls = verify_as_a_customer(
+        tmp_path, verify_values(tmp_path, java=True, dotnet=True), registry, private=private
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    root = f"{registry.host}/impact-ai"
+    named = result.stderr.split("without signing in:")[1].split("Fix:")[0].split()
+    assert named == [f"{root}/charts/impact-ai", f"{root}/autoinstrumentation-java"]
+    assert "an owner of the Impact-AI organisation sets each of them to Public in its package settings" in " ".join(
+        result.stderr.split()
+    )
+    assert f"FAIL {root}/autoinstrumentation-java@{JAVA}: the registry gives no token to anyone (HTTP 401" in (
+        result.stderr
+    )
+    assert f"ok   {root}/autoinstrumentation-python@{PYTHON}" in result.stdout
+    assert "SHA-256" not in result.stdout, "no SHA-256 of a chart a customer cannot pull"
+    assert not [call for call in calls if call.startswith("cosign ")], "the release stops there"
+
+
+def test_verify_release_pulls_each_image_by_the_tag_when_the_chart_cannot_be_read_at_all(tmp_path, registry):
+    # Every package private and no credentials on this machine either: the images are pulled by the release's tag.
+    private = (
+        "charts/impact-ai",
+        "autoinstrumentation-python",
+        "autoinstrumentation-nodejs",
+        "autoinstrumentation-java",
+        "autoinstrumentation-dotnet",
+        "kubernetes-reporter",
+    )
+    result, _ = verify_as_a_customer(
+        tmp_path, verify_values(tmp_path, java=True, dotnet=True), registry, private=private, STUB_SIGNED_OUT="1"
+    )
+    assert result.returncode == 1
+    root = f"{registry.host}/impact-ai"
+    named = result.stderr.split("without signing in:")[1].split("Fix:")[0].split()
+    assert named == [f"{root}/{package}" for package in private]
+    assert [path for path, _ in registry.requests if "/manifests/" in path] == [
+        f"/v2/impact-ai/{package}/manifests/0.3.0" for package in private[1:]
+    ]
+
+
+def test_the_release_workflow_pulls_the_release_without_credentials_and_release_sh_leaves_it_to_the_workflow(tmp_path):
+    # The workflow's step that verifies the release runs make verify-release with the script's default, after the build
+    # provenance is recorded; release.sh's own run, before that and in rehearsals on a registry of yours, does not.
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    step = workflow.split("- name: Verify the release the way a customer does")[1].split("- name:")[0]
+    assert "run: make verify-release" in step and "VERIFY_ANONYMOUS_PULL" not in workflow
+    assert "VERIFY_ANONYMOUS_PULL=0" in (ROOT / "scripts" / "release.sh").read_text()
+    result, calls, _ = rehearse_release(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "== the release as a customer pulls it" not in result.stdout
+    assert len([call for call in calls if call.startswith("helm pull ")]) == 1
