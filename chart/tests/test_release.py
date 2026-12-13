@@ -1159,17 +1159,16 @@ class RegistryHandler(BaseHTTPRequestHandler):
             else:
                 self.answer(200, {"token": self.server.token})
             return
-        manifest = re.fullmatch(r"/v2/(?P<repository>.+)/manifests/(?P<reference>[^/]+)", url.path)
-        if not manifest:
+        repository, _, reference = url.path.rpartition("/manifests/")  # /v2/<repository>/manifests/<reference>
+        repository = repository.removeprefix("/v2/") if repository.startswith("/v2/") else ""
+        if not repository or not reference or "/" in reference:
             self.answer(404, {"errors": [{"code": "NOT_FOUND"}]})
-        elif authorization == f"Bearer {self.server.token}" and manifest["repository"].split("/", 1)[-1] not in (
-            self.server.private
-        ):
+        elif authorization == f"Bearer {self.server.token}" and repository.split("/", 1)[-1] not in self.server.private:
             self.answer(200, {"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json"})
         else:
             challenge = (
                 f'Bearer realm="http://{self.server.host}/token",service="{self.server.host}",'
-                f'scope="repository:{manifest["repository"]}:pull"'
+                f'scope="repository:{repository}:pull"'
             )
             self.answer(401, {"errors": [{"code": "UNAUTHORIZED"}]}, **{"WWW-Authenticate": challenge})
 
